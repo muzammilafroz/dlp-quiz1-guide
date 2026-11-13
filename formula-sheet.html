@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Quiz 1 Formula Sheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="guide.css">
+<style>
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 0.8rem; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 0.85rem 1rem; display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; }
+  .card h3 { font-size: 1rem; display: flex; gap: 0.5rem; align-items: baseline; }
+  .card h3 .t { font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); flex: none; }
+  .card .f { font-family: var(--font-mono); font-size: 0.86rem; background: var(--code-bg); border-radius: 6px; padding: 0.45rem 0.6rem; overflow-x: auto; white-space: pre; }
+  .card .ex { font-size: 0.86rem; color: var(--fg-2); }
+  .card .ex strong { color: var(--fg); }
+  .card ul { font-size: 0.9rem; }
+  .card .lnk { font-size: 0.8rem; }
+</style>
+</head>
+<body data-page="formula">
+<main>
+  <header class="page-head">
+    <p class="eyebrow">Session 3 · read twice on Sunday</p>
+    <h1>Formula and trap sheet</h1>
+    <p class="lede">Every numeric question in six past papers used one of the formulas below. The worked examples use fresh numbers, so the real papers stay unseen for your mock.</p>
+    <div class="chips"><span class="chip">T1–T13 from notes/pyq/ANALYSIS.md</span><span class="chip acc">1 GB = 10⁹ bytes</span></div>
+  </header>
+
+  <section class="topic" id="calc">
+    <h2><span class="num">A</span>The calculations</h2>
+    <div class="cards">
+      <div class="card">
+        <h3><span class="t">T1</span>Embedding parameters</h3>
+        <div class="f" data-tex="\begin{aligned} \text{token embeddings} &amp;= V\cdot d\\ \text{positional (learned)} &amp;= L\cdot d &amp;&amp; (L = \texttt{n\_positions}) \end{aligned}">token embeddings      = V · d
+positional (learned)  = L · d     (L = n_positions)</div>
+        <p class="ex">V = 40,000, L = 2048, d = 1024 → tokens 40.96M; with positions <strong>43.06M</strong>.</p>
+        <p class="ex">Trap: "embedding layer" with no mention of positions → the key counted <strong>V·d only</strong>.</p>
+        <a class="lnk" href="foundations.html#embeddings">Foundations 0.8</a>
+      </div>
+      <div class="card">
+        <h3><span class="t">T2</span>Attention parameters (per layer)</h3>
+        <div class="f" data-tex="\begin{aligned} Q, K, V, O &amp;= 4d^2\ \ (+\,4d \text{ biases})\\ Q, K, V &amp;= 3d^2\\ &amp;\text{heads } h \text{ and length } N\text{: no effect} \end{aligned}">Q, K, V, O  = 4·d²   (+ 4d biases)
+Q, K, V     = 3·d²
+heads h and sequence length N: no effect</div>
+        <p class="ex">d = 1024 → 4d² = <strong>4,194,304</strong> (4,198,400 with biases); QKV only 3,145,728.</p>
+        <a class="lnk" href="foundations.html#attention">Foundations 0.10</a>
+      </div>
+      <div class="card">
+        <h3><span class="t">T3</span>FFN parameters (per layer)</h3>
+        <div class="f" data-tex="\begin{aligned} \text{FFN} &amp;= 2\,d\,d_{ff} + d_{ff} + d\\ &amp;= 8d^2 + 5d \quad \text{when } d_{ff} = 4d \end{aligned}">2 · d · d_ff + d_ff + d
+= 8d² + 5d   when d_ff = 4d</div>
+        <p class="ex">d = 1024, d_ff = 4096 → <strong>8,393,728</strong> ≈ 8.39M.</p>
+      </div>
+      <div class="card">
+        <h3><span class="t">GPT</span>Whole decoder-only model</h3>
+        <div class="f" data-tex="\begin{aligned} \text{per block} &amp;= 12d^2 + 13d &amp;&amp; (\text{attn + FFN + 2 LN})\\ \text{total} &amp;= Vd + Ld + n_{\text{layer}}(12d^2 + 13d) + 2d\\ &amp;\text{tied LM head: no extra } Vd \end{aligned}">per block  = 12d² + 13d   (attn + FFN + 2 LN)
+total      = V·d + L·d + n_layer·(12d² + 13d) + 2d
+LM head tied to token embeddings → no extra V·d</div>
+        <p class="ex">GPT-2 small (V 50,257, L 1024, d 768, 12 layers) = <strong>124,439,808</strong>.</p>
+        <a class="lnk" href="week3-lm-gpt.html">Week 3 calculator</a>
+      </div>
+      <div class="card">
+        <h3><span class="t">T4</span>GPU memory (fp32 + Adam)</h3>
+        <div class="f" data-tex="\begin{aligned} \text{weights only (inference)} &amp;= 4P\\ \text{weights + gradients} &amp;= 8P\\ \text{Adam states } (m, v) &amp;= 8P\\ \text{everything (training)} &amp;= 16P\\ \text{weights in fp16/bf16} &amp;= 2P,\ \ \text{int8 } 1P,\ \ \text{int4 } 0.5P \end{aligned}">weights only (inference)  4·P
+weights + gradients      8·P
+Adam states (m, v)       8·P
+everything (training)   16·P
+fp16/bf16 weights 2·P · int8 1·P · int4 0.5·P</div>
+        <p class="ex">P = 2B → 8 GB · 16 GB · 16 GB · <strong>32 GB</strong>; fp16 weights 4 GB; int8 2 GB; int4 1 GB.</p>
+        <a class="lnk" href="week4-adaptation.html">Week 4 calculator</a>
+      </div>
+      <div class="card">
+        <h3><span class="t">T5</span>Tokens and steps</h3>
+        <div class="f" data-tex="\begin{aligned} \text{effective batch} &amp;= \text{per\_device} \times \text{grad\_accum} \times \#\text{GPUs}\\ \text{tokens / update} &amp;= \text{effective batch} \times \text{seq\_len}\\ \text{updates / epoch} &amp;= \frac{\text{dataset tokens}}{\text{tokens per update}} = \frac{\text{samples}}{\text{effective batch}} \end{aligned}">effective batch  = per_device × grad_accum × #GPUs
+tokens / update  = effective batch × seq_len
+updates / epoch  = dataset tokens ÷ tokens per update
+                 = samples ÷ effective batch</div>
+        <p class="ex">8 × 4 × 2 GPUs × 1024 = <strong>65,536</strong> tokens/update; 2×10⁹ tokens → 30,517.6 updates per epoch.</p>
+      </div>
+      <div class="card">
+        <h3><span class="t">LoRA</span>Trainable parameters</h3>
+        <div class="f" data-tex="\begin{aligned} \text{per adapted matrix} &amp;= r\,(d_{\text{in}} + d_{\text{out}})\\ \text{total} &amp;= r\,(d_{\text{in}} + d_{\text{out}}) \times \text{matrices} \times \text{layers}\\ \text{update: } W &amp;= W_0 + \tfrac{\alpha}{r}\,BA, \quad W_0 \text{ frozen} \end{aligned}">per adapted matrix  = r · (d_in + d_out)
+total = r·(d_in + d_out) × matrices × layers
+update: W = W₀ + (α/r)·B·A,  W₀ frozen</div>
+        <p class="ex">r = 8, 4096 → 4096, q and v, 32 layers → <strong>4,194,304</strong>.</p>
+      </div>
+      <div class="card">
+        <h3><span class="t">T9</span>Subword arithmetic</h3>
+        <div class="f" data-tex="\begin{aligned} \text{BPE: } |V| &amp;= \text{base symbols} + \#\text{merges} &amp;&amp; (\text{one token per merge})\\ \text{WordPiece score} &amp;= \frac{f(ab)}{f(a)\, f(b)}\\ \text{Unigram: } P(\text{segmentation}) &amp;= \prod p(\text{token}) \end{aligned}">BPE: each merge adds 1 token
+     vocab = base symbols + #merges
+WordPiece score = f(ab) / (f(a)·f(b))
+Unigram: P(segmentation) = Π p(token)</div>
+        <p class="ex">f(ab) = 20, f(a) = 50, f(b) = 40 → score 0.01. BPE picks the highest raw pair count (weighted by word frequency).</p>
+        <a class="lnk" href="week2-tokenization.html">Week 2</a>
+      </div>
+      <div class="card">
+        <h3><span class="t">T7</span>Tokenizer counts</h3>
+        <div class="f">BERT: max_length includes [CLS] and [SEP]
+  max_length=128 → 126 text tokens + 2
+padding=True → pad to the longest in the batch
+#zeros in attention_mask = #pad tokens</div>
+        <p class="ex">Batch of 4 tokens and 9 tokens (with specials), <code>padding=True</code> → the short one gets 5 pads, 5 zeros.</p>
+      </div>
+      <div class="card">
+        <h3><span class="t">T6</span>Datasets row counts</h3>
+        <div class="f">split slicing first: "train[:25%]", "train[0:10000]"
+select(range(a, b, s)) → ceil((b−a)/s) rows
+filter → rows that pass · map(dict) → +column, same rows
+concatenate → sum of rows (Datasets, same features)</div>
+        <a class="lnk" href="week1-datasets.html#sim">Week 1 simulator</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic" id="facts">
+    <h2><span class="num">B</span>Facts that decide MCQs</h2>
+    <div class="cards">
+      <div class="card">
+        <h3><span class="t">T10</span>Objectives and masks</h3>
+        <ul>
+          <li>Causal LM: <code>DataCollatorForLanguageModeling(tokenizer, mlm=False)</code>; labels = input_ids, shifted inside the model.</li>
+          <li>MLM: 15% of tokens chosen; of those 80% [MASK], 10% random, 10% unchanged; other positions labelled −100 (ignored).</li>
+          <li>Causal mask: <code>torch.triu(…, diagonal=1)</code>. With <code>diagonal=0</code> row 1 is all −∞ → NaN.</li>
+          <li>GPT-2 has no pad token: <code>tokenizer.pad_token = tokenizer.eos_token</code>.</li>
+          <li>Attention cost is O(N²) in sequence length.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3><span class="t">Families</span>Which model for which job</h3>
+        <ul>
+          <li><strong>Encoder-only</strong> (BERT, RoBERTa): understanding (classification, NER), trained with MLM.</li>
+          <li><strong>Decoder-only</strong> (GPT): generation, trained with CLM.</li>
+          <li><strong>Encoder–decoder</strong> (T5, BART): sequence-to-sequence (translation, summarisation).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3><span class="t">T8</span>HF Tokenizers pipeline</h3>
+        <ul>
+          <li>normalizer → pre-tokenizer → model → <strong>post-processor</strong> (adds [CLS]/[SEP] via <code>TemplateProcessing</code>).</li>
+          <li>Special tokens get the first IDs, in the order listed in the trainer.</li>
+          <li>No <code>unk_token</code> → unseen characters are silently dropped.</li>
+          <li>Outputs: <code>input_ids</code>, <code>attention_mask</code>, <code>token_type_ids</code>; never <code>hidden_states</code>. <code>encode()</code> returns a plain list.</li>
+          <li>Bigger vocab → shorter sequences but a bigger V·d matrix. SentencePiece needs no spaces (Japanese, Thai).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3><span class="t">T11</span>TrainingArguments</h3>
+        <ul>
+          <li><code>max_grad_norm</code>: gradient clipping, prevents drastic updates.</li>
+          <li><code>weight_decay</code>: L2-style regularisation.</li>
+          <li><code>warmup_steps</code>/<code>warmup_ratio</code>: small learning rate at first, stabilises early training.</li>
+          <li><code>gradient_accumulation_steps</code>: bigger effective batch, same memory; the optimizer steps every k batches.</li>
+          <li><code>save_strategy</code>/<code>eval_strategy</code>: when to checkpoint and evaluate. <code>fp16=True</code> on a T4.</li>
+          <li>Training starts with <code>trainer.train()</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3><span class="t">T12</span>LoRA / PEFT API</h3>
+        <ul>
+          <li><code>get_peft_model(base_model, lora_config)</code> wraps the model.</li>
+          <li>Base weights frozen; only A and B train (≈0.1–1% of parameters).</li>
+          <li><code>target_modules</code> picks the layers (e.g. q_proj, v_proj); <code>modules_to_save</code> keeps a new head trainable.</li>
+          <li>Classification → <code>TaskType.SEQ_CLS</code>; generation → <code>CAUSAL_LM</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3><span class="t">T13</span>Choosing a strategy</h3>
+        <ul>
+          <li>Lots of unlabelled domain text + a few Q&amp;A pairs → continued pre-training, then instruction tuning.</li>
+          <li>Little labelled data, little compute → few-shot prompting or PEFT/LoRA, not full fine-tuning.</li>
+          <li>Human rankings of outputs, "helpful and harmless" → RLHF (SFT → reward model → PPO).</li>
+          <li>Instruction tuning is still next-token prediction. Prompting is the only option with no gradient updates.</li>
+          <li>Out of memory → mixed precision, quantization, gradient checkpointing, LoRA (not a bigger vocabulary).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic" id="disputed">
+    <h2><span class="num">C</span>Disputed answer keys</h2>
+    <p>If one of these comes back, answer the way the official key reads it.</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Paper</th><th>The key's reading</th><th>In the exam</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">2024T3-Q8</td><td>Counted rotten_tomatoes' real validation split although the printed code has none</td><td>Count it</td></tr>
+          <tr><td class="mono">2024T3-Q11, 2025T1-Q15</td><td>"Embedding layer" = token embeddings only</td><td>V·d unless positions are mentioned</td></tr>
+          <tr><td class="mono">2025T1-Q3</td><td>No option matches the true IDs</td><td>Pick the option with [CLS]=2 … [SEP]=3 in the right places</td></tr>
+          <tr><td class="mono">2025T1-Q6</td><td>Empty <code>target_modules</code> → "LoRA not applied" (real PEFT raises an error)</td><td>Choose the conceptual answer</td></tr>
+          <tr><td class="mono">2025T1-Q12</td><td>Concatenation needs "same features and same number of splits"</td><td>Use the course line</td></tr>
+          <tr><td class="mono">2025T2-Q7</td><td>Zero-shot treated as weak for a new task</td><td>Prefer few-shot / PEFT / instruction tuning</td></tr>
+          <tr><td class="mono">2025T3-Q10</td><td>"Anything that cuts memory helps"</td><td>Tick every memory-saving method</td></tr>
+          <tr><td class="mono">2025T3-Q14</td><td>Answer cut off in the PDF</td><td>4·(1024² + 1024) = 4.20M</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="topic" id="checklist">
+    <h2><span class="num">D</span>Exam-room checklist</h2>
+    <div class="callout exam"><span class="title">Before you submit</span>
+      <ul>
+        <li>Answered every question? There is no negative marking.</li>
+        <li>For each sum: formula written, unit as asked (millions, GB, thousands), 10⁹ for GB, rounding as asked.</li>
+        <li>"Parameters in …": biases included? positional embeddings included? tied head?</li>
+        <li>MSQ: each option judged on its own; most have 2–4 correct.</li>
+        <li>Code: hunt the planted bug (<code>diagonal=0</code>, missing pad token, DatasetDict in <code>concatenate_datasets</code>, missing [CLS]/[SEP], <code>mlm=True</code> for GPT).</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<script src="guide.js"></script>
+</body>
+</html>

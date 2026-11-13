@@ -1,0 +1,1245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Week 3 Language Models</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="guide.css">
+<style>
+  /* page-specific, tokens only */
+  .toc .min { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); }
+  .st-s1 { stroke: var(--s1); } .st-s2 { stroke: var(--s2); } .st-s3 { stroke: var(--s3); }
+  .mgrid { width: auto; font-family: var(--font-mono); font-size: 0.8rem; }
+  .mgrid th, .mgrid td { padding: 0.28rem 0.45rem; text-align: center; white-space: nowrap; }
+  .mgrid th[scope="row"] { text-align: right; text-transform: none; letter-spacing: 0; font-family: var(--font-mono); }
+  .mgrid td.inf { color: var(--trap); background: var(--trap-soft); }
+  .mgrid td.nan { color: var(--accent-ink); background: var(--trap); font-weight: 600; }
+  .mgrid td.zero { color: var(--muted); }
+  .mgrid td.sum { font-weight: 600; border-left: 1px solid var(--line); }
+  .pbar { display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: var(--surface-2); }
+  .pbar span { display: block; height: 100%; }
+  .seg-emb { background: var(--s1); } .seg-attn { background: var(--s2); } .seg-ffn { background: var(--s3); } .seg-other { background: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.82rem; color: var(--fg-2); }
+  .legend i { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 3px; margin-right: 0.35rem; vertical-align: -0.1em; }
+  .tbl tr.hl td { background: var(--hl); color: var(--hl-ink); }
+  .tbl tr.tot td { font-weight: 650; border-top: 2px solid var(--line); }
+  .focus { background: var(--hl); color: var(--hl-ink); border-radius: 6px; padding: 0.5rem 0.75rem; font-size: 0.92rem; }
+  .total-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
+  .w-sub { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-top: 0.2rem; }
+  .lbl-row { display: flex; flex-direction: column; gap: 0.35rem; }
+  .pnote { font-size: 0.88rem; color: var(--fg-2); }
+</style>
+</head>
+<body data-page="w3">
+<main>
+  <header class="page-head">
+    <p class="eyebrow">Block 3 · 75 min · Week 3</p>
+    <h1>Language models, GPT and how to count its parameters</h1>
+    <p class="lede">A language model gives a probability to every sentence by predicting one token at a time. GPT is a stack of masked decoder blocks trained on exactly that task. This page covers the idea, the causal mask, GPT's architecture, its parameter count (asked in all six past papers) and the Hugging Face code that pre-trains GPT-2.</p>
+    <div class="chips">
+      <span class="chip acc">Parameter counting: 6 of 6 papers</span>
+      <span class="chip">Templates T1 · T2 · T3 · T5 · T10 · T11</span>
+      <span class="chip">3 widgets</span>
+      <span class="chip">10 practice questions</span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="On this page">
+    <h2>On this page</h2>
+    <ol>
+      <li><a href="#scale">Scale and the LM family tree</a> <span class="min">3 min</span></li>
+      <li><a href="#self-supervision">Why self-supervision</a> <span class="min">2 min</span></li>
+      <li><a href="#lm">Language modelling and the chain rule</a> <span class="min">6 min</span></li>
+      <li><a href="#objectives">CLM vs MLM vs seq2seq</a> <span class="min">6 min</span></li>
+      <li><a href="#mask">The causal mask (widget)</a> <span class="min">6 min</span></li>
+      <li><a href="#gpt">GPT architecture and generation</a> <span class="min">7 min</span></li>
+      <li><a href="#params">Parameter counting (widget)</a> <span class="min">12 min</span></li>
+      <li><a href="#hf">HF Transformers with PyTorch</a> <span class="min">5 min</span></li>
+      <li><a href="#pipeline">The pre-training notebook</a> <span class="min">7 min</span></li>
+      <li><a href="#tokens">Tokens and steps (widget)</a> <span class="min">5 min</span></li>
+      <li><a href="#generate">Generating text</a> <span class="min">3 min</span></li>
+      <li><a href="#practice">Practice: 10 questions</a> <span class="min">13 min</span></li>
+    </ol>
+  </nav>
+
+  <!-- 3.1 ------------------------------------------------------------------ -->
+  <section class="topic" id="scale">
+    <h2><span class="num">3.1</span>Scale and the evolution of language models</h2>
+    <p><span class="k">Intuition</span>Two things kept growing: the amount of text we train on and the number of parameters. The transformer models built along the way fall into three families, depending on whether they keep the encoder, the decoder, or both.</p>
+    <div class="grid-2">
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Pre-training dataset (p5)</th><th class="r">Size</th></tr></thead>
+          <tbody>
+            <tr><td>BookCorpus</td><td class="r">5 GB</td></tr>
+            <tr><td>Wikipedia</td><td class="r">21 GB</td></tr>
+            <tr><td>OpenWebText</td><td class="r">40 GB</td></tr>
+            <tr><td>RealNews</td><td class="r">110 GB</td></tr>
+            <tr><td>C4, The Pile</td><td class="r">800 GB</td></tr>
+            <tr><td>ROOTS</td><td class="r">1600 GB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Model (p6)</th><th class="r">Parameters</th></tr></thead>
+          <tbody>
+            <tr><td>Transformer</td><td class="r">400M</td></tr>
+            <tr><td>GPT-2</td><td class="r">1.5B</td></tr>
+            <tr><td>Megatron LM</td><td class="r">10B</td></tr>
+            <tr><td>GPT-3</td><td class="r">175B</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <p>Slide p6 places these models on a scale of brain synapses (fruit fly &gt; 10⁶, honey bee 10⁹, mouse 10¹², cat 10¹³, human brain 10¹⁵). Slide p9 then asks the scaling questions: should we scale the model, the dataset or both, and in what proportion?</p>
+
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 600 292" role="img" aria-label="Family tree of transformer language models. From the root (Word2Vec, GloVe, FastText, then ELMo and ULMFiT in 2018) grow three branches. Encoder-only, for understanding with MLM: BERT 2018, then RoBERTa, ALBERT, DistilBERT, ERNIE, ELECTRA, DeBERTa. Encoder-decoder, for sequence-to-sequence: BART, T5, then mT5, T0. Decoder-only, for generation with CLM: GPT-1 2018, GPT-2 2019, XLNet, GPT-3 2020, then dozens more.">
+          <g fill="none" stroke-width="3">
+            <path d="M300,240 C300,212 100,220 100,190" class="f-none st-s1"/>
+            <path d="M300,240 L300,190" class="f-none st-s3"/>
+            <path d="M300,240 C300,212 500,220 500,190" class="f-none st-s2"/>
+            <path d="M100,164 V154 M100,128 V118 M100,92 V82" class="f-none st-s1"/>
+            <path d="M300,164 V154" class="f-none st-s3"/>
+            <path d="M500,164 V154 M500,128 V118 M500,92 V82" class="f-none st-s2"/>
+          </g>
+          <text x="100" y="22" text-anchor="middle" class="b">Encoder-only</text>
+          <text x="100" y="40" text-anchor="middle" class="sm muted">understanding · MLM</text>
+          <text x="300" y="22" text-anchor="middle" class="b">Encoder–decoder</text>
+          <text x="300" y="40" text-anchor="middle" class="sm muted">seq2seq · translate, summarise</text>
+          <text x="500" y="22" text-anchor="middle" class="b">Decoder-only</text>
+          <text x="500" y="40" text-anchor="middle" class="sm muted">generation · CLM</text>
+
+          <g class="st-line" stroke-width="1">
+            <rect x="15" y="164" width="170" height="26" rx="6" class="f-surf"/>
+            <rect x="15" y="128" width="170" height="26" rx="6" class="f-surf"/>
+            <rect x="15" y="92" width="170" height="26" rx="6" class="f-surf"/>
+            <rect x="15" y="56" width="170" height="26" rx="6" class="f-surf"/>
+            <rect x="215" y="164" width="170" height="26" rx="6" class="f-surf"/>
+            <rect x="215" y="128" width="170" height="26" rx="6" class="f-surf"/>
+            <rect x="415" y="164" width="170" height="26" rx="6" class="f-surf"/>
+            <rect x="415" y="128" width="170" height="26" rx="6" class="f-surf"/>
+            <rect x="415" y="92" width="170" height="26" rx="6" class="f-surf"/>
+            <rect x="415" y="56" width="170" height="26" rx="6" class="f-surf"/>
+          </g>
+          <rect x="15" y="164" width="6" height="26" class="f-s1"/><rect x="15" y="128" width="6" height="26" class="f-s1"/>
+          <rect x="15" y="92" width="6" height="26" class="f-s1"/><rect x="15" y="56" width="6" height="26" class="f-s1"/>
+          <rect x="215" y="164" width="6" height="26" class="f-s3"/><rect x="215" y="128" width="6" height="26" class="f-s3"/>
+          <rect x="415" y="164" width="6" height="26" class="f-s2"/><rect x="415" y="128" width="6" height="26" class="f-s2"/>
+          <rect x="415" y="92" width="6" height="26" class="f-s2"/><rect x="415" y="56" width="6" height="26" class="f-s2"/>
+
+          <text x="103" y="182" text-anchor="middle">BERT (2018)</text>
+          <text x="103" y="146" text-anchor="middle">RoBERTa · ALBERT</text>
+          <text x="103" y="110" text-anchor="middle">DistilBERT · ERNIE</text>
+          <text x="103" y="74" text-anchor="middle">ELECTRA · DeBERTa</text>
+          <text x="303" y="182" text-anchor="middle">BART · T5</text>
+          <text x="303" y="146" text-anchor="middle">mT5 · T0</text>
+          <text x="503" y="182" text-anchor="middle">GPT-1 (2018)</text>
+          <text x="503" y="146" text-anchor="middle">GPT-2 (2019) · XLNet</text>
+          <text x="503" y="110" text-anchor="middle">GPT-3 (2020)</text>
+          <text x="503" y="74" text-anchor="middle">… dozens more LLMs</text>
+
+          <rect x="150" y="240" width="300" height="42" rx="8" class="f-surf2 st-muted" stroke-width="1"/>
+          <text x="300" y="257" text-anchor="middle" class="sm">Word2Vec · GloVe · FastText</text>
+          <text x="300" y="274" text-anchor="middle" class="sm">→ ELMo · ULMFiT (2018)</text>
+        </svg>
+      </div>
+      <figcaption>The evolution tree of lecture-3 p7–12 (redrawn). Transformer models split into three families by which half of the transformer they keep; older models sit lower on each branch. Encoder-only models (BERT and its variants) dominated for about two years, then GPT-2 and T5 pushed the decoder-only and encoder–decoder designs.</figcaption>
+    </figure>
+
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Family</th><th>Examples</th><th>Pre-training task</th><th>Typical use</th></tr></thead>
+        <tbody>
+          <tr><td>Encoder-only</td><td>BERT, RoBERTa, ALBERT, DistilBERT, ELECTRA, DeBERTa</td><td>MLM: predict the hidden <code>&lt;mask&gt;</code> tokens using words on both sides</td><td>Understanding: sentiment / text classification, tagging</td></tr>
+          <tr><td>Decoder-only</td><td>GPT-1, GPT-2, GPT-3</td><td>CLM: predict the next token from the previous ones</td><td>Generation: continue text, chat</td></tr>
+          <tr><td>Encoder–decoder</td><td>BART, T5, mT5, T0</td><td>Encoder reads the (masked) input, decoder writes the output token by token</td><td>Sequence-to-sequence: translation, summarisation</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Slide p13 adds: even the decoder branch alone holds dozens of LLMs, and all of them go through the same first phase, <strong>pre-training</strong>. The course studies it with GPT (Generative Pretrained Transformer).</p>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T10 model families: "encoder-only → understanding with MLM, decoder-only → generation with CLM, encoder–decoder → seq2seq" was asked in 2025T3-Q12, 2026T1-Q13 and 2025T2-Q14 (a config that says "causal language model" means decoder-only + CLM). 2025T1-Q8: GPT-2 is pre-trained with CLM. False options to spot: "all three families use the same objective" and "all use identical attention masks".</p></div>
+    <p class="src">lecture-3 p5–13; notes/figure-pages.md (p10 tree)</p>
+  </section>
+
+  <!-- 3.2 ------------------------------------------------------------------ -->
+  <section class="topic" id="self-supervision">
+    <h2><span class="num">3.2</span>Why self-supervision</h2>
+    <p><span class="k">Intuition</span>Labels are expensive, but raw text is everywhere, and it already contains its own answers: hide the next word and ask the model to guess it. No human has to label anything.</p>
+    <p><span class="k">The problem</span>Using a transformer for sentiment, summarisation or question answering would mean training a separate model per task on task-specific labelled data (p15–16). Trained from scratch (random initial parameters), each model converges slowly, and many NLP tasks don't have enough labelled samples. Preparing labels is laborious and costly, while a large amount of unlabelled text is freely available on the internet (p17).</p>
+    <p><span class="k">The idea</span>A person can answer "is this positive?" or "is this sentence meaningful?" without being trained on those tasks, because years of reading gave them a strong grasp of language (p19). So: first let the model read lots of raw text (<strong>pre-training</strong> by language modelling), then adapt it to a task with little labelled data (<strong>supervised fine-tuning</strong>) (p20–21). Slide p21 reports that a linear classifier on such pre-trained representations reached 91.8% accuracy on reviews, and that pre-training matched supervised systems with 30–100× fewer labelled examples.</p>
+    <p>One sentence becomes several training examples for free. Each prefix is the input and the next token is the target:</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Context the model sees</th><th>Target (a free label)</th></tr></thead>
+        <tbody>
+          <tr><td><span class="toks"><span class="tok sp">&lt;go&gt;</span></span></td><td><span class="tok hl">I</span></td></tr>
+          <tr><td><span class="toks"><span class="tok sp">&lt;go&gt;</span><span class="tok">I</span></span></td><td><span class="tok hl">enjoyed</span></td></tr>
+          <tr><td><span class="toks"><span class="tok sp">&lt;go&gt;</span><span class="tok">I</span><span class="tok">enjoyed</span></span></td><td><span class="tok hl">reading</span></td></tr>
+          <tr><td><span class="toks"><span class="tok sp">&lt;go&gt;</span><span class="tok">I</span><span class="tok">enjoyed</span><span class="tok">reading</span></span></td><td><span class="tok hl">a</span></td></tr>
+          <tr><td><span class="toks"><span class="tok sp">&lt;go&gt;</span><span class="tok">I</span><span class="tok">enjoyed</span><span class="tok">reading</span><span class="tok">a</span></span></td><td><span class="tok hl">book</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Conceptual MCQs: pre-training uses <strong>unlabelled</strong> text; fine-tuning needs far fewer labels than training from scratch. 2025T3-Q11 tested the "pre-train, then fine-tune" era (BERT, GPT) against older task-specific models. Week 4 builds on this (continued pre-training, instruction tuning).</p></div>
+    <p class="src">lecture-3 p14–21</p>
+  </section>
+
+  <!-- 3.3 ------------------------------------------------------------------ -->
+  <section class="topic" id="lm">
+    <h2><span class="num">3.3</span>Language modelling and the chain rule</h2>
+    <p><span class="k">Intuition</span>In a huge corpus, some word sequences turn up far more often than others. A language model scores how likely a sequence is, and the easiest way to do that is one word at a time, each word given the words before it.</p>
+    <p><span class="k">Definition</span>Let V be the vocabulary (all unique words of the language). A sentence is a sequence X₁, X₂, …, Xₙ with every Xᵢ ∈ V. With V = {an, apple, ate, I}, the sequences include "I ate an apple", "I ate apple", "an apple" and "An apple ate I"; some are clearly more probable than others. A <strong>language model</strong> is a function f : (X₁, …, Xₙ) → [0, 1] that assigns a probability to every sequence (p22–23).</p>
+    <div class="formula">
+      <span class="eq" data-tex="\text{naive:}\quad P(x_1, \dots, x_T) = \prod_{i} P(x_i) \qquad (\text{words independent: wrong})">naive:      P(x₁, …, x_T) = Π P(xᵢ)                                   (words independent: wrong)</span>
+      <span class="eq" data-tex="\begin{aligned} \text{chain rule:}\quad P(x_1,\dots,x_T) &amp;= P(x_1)\,P(x_2\mid x_1)\,P(x_3\mid x_1,x_2)\cdots P(x_T\mid x_1,\dots,x_{T-1})\\ &amp;= \prod_{i=1}^{T} P(x_i \mid x_1, \dots, x_{i-1}) \end{aligned}">chain rule: P(x₁, …, x_T) = P(x₁) P(x₂|x₁) P(x₃|x₁,x₂) … P(x_T|x₁,…,x_T−1)</span>
+      <span class="eq" data-tex="">                          = Π_{i=1..T} P(xᵢ | x₁, …, xᵢ₋₁)</span>
+      <span class="eq" data-tex="\text{model:}\quad P(x_i \mid x_1,\dots,x_{i-1}) = f_\theta(x_i \mid x_1,\dots,x_{i-1}) \qquad (f_\theta\text{: a transformer})">model:      P(xᵢ | x₁, …, xᵢ₋₁) = f_θ(xᵢ | x₁, …, xᵢ₋₁)                 (f_θ: a transformer)</span>
+      <span class="eq" data-tex="\text{objective: maximise}\quad \mathcal{L}(\theta) = \sum_{i=1}^{T} \log\,P(x_i \mid x_1,\dots,x_{i-1};\,\theta)">objective:  maximise  L(θ) = Σ_{i=1..T} log P(xᵢ | x₁, …, xᵢ₋₁; θ)</span>
+      <span class="why">Independence fails because words depend on earlier words: "I enjoyed reading a book" is far more likely than "I enjoyed reading a thermometer" because of "enjoyed" (p26). The chain rule is exact; the model's job is to estimate each conditional. An <strong>autoregressive</strong> model computes these conditionals with a parameterised function that has a fixed number of parameters θ, such as a transformer (p27–28).</span>
+    </div>
+    <p><span class="k">Worked example</span>Suppose a trained model gives these conditional probabilities (made-up numbers for illustration):</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>i</th><th>Context x₁ … xᵢ₋₁</th><th>xᵢ</th><th class="r">P(xᵢ | context)</th><th class="r">ln P</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>(start, &lt;go&gt;)</td><td>I</td><td class="r">0.4</td><td class="r">−0.916</td></tr>
+          <tr><td>2</td><td>I</td><td>ate</td><td class="r">0.5</td><td class="r">−0.693</td></tr>
+          <tr><td>3</td><td>I ate</td><td>an</td><td class="r">0.6</td><td class="r">−0.511</td></tr>
+          <tr><td>4</td><td>I ate an</td><td>apple</td><td class="r">0.9</td><td class="r">−0.105</td></tr>
+          <tr class="tot"><td colspan="3">P("I ate an apple")</td><td class="r">0.108</td><td class="r">−2.226</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The product 0.4 × 0.5 × 0.6 × 0.9 = 0.108, and the log-likelihood is the sum of the logs, ln 0.108 = −2.226. Training pushes this sum up across the whole corpus. Compare the naive model with a uniform 1/4 per word: it gives 0.25⁴ = 0.0039 to "I ate an apple" <em>and</em> to "An apple ate I", because it ignores word order entirely.</p>
+    <p class="small muted"><span class="beyond">Beyond the course</span> Libraries minimise the negative of this sum, the cross-entropy loss (−log-likelihood, averaged over positions). That is the <code>loss</code> the Trainer prints. See <a href="foundations.html#softmax">Foundations → softmax</a>.</p>
+    <div class="callout exam"><span class="title">Exam angle</span><p>2025T3-Q8 and 2026T1-Q15 (T10): CLM is autoregressive next-token prediction, needs a causal mask, maximises the joint probability factorised by the chain rule, and the prediction at position t uses only tokens before t. "Future tokens contribute gradients to earlier positions" and "predicting randomly masked tokens" are the false options.</p></div>
+    <p class="src">lecture-3 p22–28, p31, p33</p>
+  </section>
+
+  <!-- 3.4 ------------------------------------------------------------------ -->
+  <section class="topic" id="objectives">
+    <h2><span class="num">3.4</span>CLM vs MLM vs seq2seq</h2>
+    <p><span class="k">Intuition</span>The three families are three ways to turn the transformer into a language model. They differ in what each position is allowed to look at, and so in what they can be asked to predict.</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 600 214" role="img" aria-label="Attention patterns as 4 by 4 grids. Encoder-only (BERT): every cell allowed, every token sees every token; objective MLM. Decoder-only (GPT): cells above the diagonal hold minus infinity, so token i sees tokens 1 to i; objective CLM. Encoder-decoder (T5, BART): the decoder's self-attention is causal and its cross-attention reads every encoder token; used for seq2seq.">
+          <text x="100" y="18" text-anchor="middle" class="b">Encoder-only (BERT)</text>
+          <g class="sm"><text x="64" y="44" text-anchor="middle" class="sm">x1</text><text x="88" y="44" text-anchor="middle" class="sm">[M]</text><text x="112" y="44" text-anchor="middle" class="sm">x3</text><text x="136" y="44" text-anchor="middle" class="sm">x4</text>
+          <text x="46" y="66" text-anchor="end" class="sm">x1</text><text x="46" y="90" text-anchor="end" class="sm">[M]</text><text x="46" y="114" text-anchor="end" class="sm">x3</text><text x="46" y="138" text-anchor="end" class="sm">x4</text></g>
+          <g class="f-soft st-line" stroke-width="1">
+            <rect x="52" y="50" width="24" height="24"/><rect x="76" y="50" width="24" height="24"/><rect x="100" y="50" width="24" height="24"/><rect x="124" y="50" width="24" height="24"/>
+            <rect x="52" y="74" width="24" height="24"/><rect x="76" y="74" width="24" height="24"/><rect x="100" y="74" width="24" height="24"/><rect x="124" y="74" width="24" height="24"/>
+            <rect x="52" y="98" width="24" height="24"/><rect x="76" y="98" width="24" height="24"/><rect x="100" y="98" width="24" height="24"/><rect x="124" y="98" width="24" height="24"/>
+            <rect x="52" y="122" width="24" height="24"/><rect x="76" y="122" width="24" height="24"/><rect x="100" y="122" width="24" height="24"/><rect x="124" y="122" width="24" height="24"/>
+          </g>
+          <text x="100" y="168" text-anchor="middle" class="sm">every token sees every token</text>
+          <text x="100" y="186" text-anchor="middle" class="sm muted">MLM: predict [MASK]</text>
+
+          <text x="300" y="18" text-anchor="middle" class="b">Decoder-only (GPT)</text>
+          <text x="264" y="44" text-anchor="middle" class="sm">&lt;go&gt;</text><text x="288" y="44" text-anchor="middle" class="sm">x1</text><text x="312" y="44" text-anchor="middle" class="sm">x2</text><text x="336" y="44" text-anchor="middle" class="sm">x3</text>
+          <text x="246" y="66" text-anchor="end" class="sm">&lt;go&gt;</text><text x="246" y="90" text-anchor="end" class="sm">x1</text><text x="246" y="114" text-anchor="end" class="sm">x2</text><text x="246" y="138" text-anchor="end" class="sm">x3</text>
+          <g class="st-line" stroke-width="1">
+            <rect x="252" y="50" width="24" height="24" class="f-soft"/><rect x="276" y="50" width="24" height="24" class="f-trap"/><rect x="300" y="50" width="24" height="24" class="f-trap"/><rect x="324" y="50" width="24" height="24" class="f-trap"/>
+            <rect x="252" y="74" width="24" height="24" class="f-soft"/><rect x="276" y="74" width="24" height="24" class="f-soft"/><rect x="300" y="74" width="24" height="24" class="f-trap"/><rect x="324" y="74" width="24" height="24" class="f-trap"/>
+            <rect x="252" y="98" width="24" height="24" class="f-soft"/><rect x="276" y="98" width="24" height="24" class="f-soft"/><rect x="300" y="98" width="24" height="24" class="f-soft"/><rect x="324" y="98" width="24" height="24" class="f-trap"/>
+            <rect x="252" y="122" width="24" height="24" class="f-soft"/><rect x="276" y="122" width="24" height="24" class="f-soft"/><rect x="300" y="122" width="24" height="24" class="f-soft"/><rect x="324" y="122" width="24" height="24" class="f-soft"/>
+          </g>
+          <g class="sm"><text x="288" y="66" text-anchor="middle" class="sm">−∞</text><text x="312" y="66" text-anchor="middle" class="sm">−∞</text><text x="336" y="66" text-anchor="middle" class="sm">−∞</text>
+          <text x="312" y="90" text-anchor="middle" class="sm">−∞</text><text x="336" y="90" text-anchor="middle" class="sm">−∞</text><text x="336" y="114" text-anchor="middle" class="sm">−∞</text></g>
+          <text x="300" y="168" text-anchor="middle" class="sm">−∞ above the diagonal: no peeking</text>
+          <text x="300" y="186" text-anchor="middle" class="sm muted">CLM: predict the next token</text>
+
+          <text x="498" y="18" text-anchor="middle" class="b">Encoder–decoder (T5, BART)</text>
+          <text x="450" y="44" text-anchor="middle" class="sm">decoder self</text>
+          <text x="550" y="44" text-anchor="middle" class="sm">cross → encoder</text>
+          <text x="404" y="64" text-anchor="end" class="sm">&lt;go&gt;</text><text x="404" y="84" text-anchor="end" class="sm">y1</text><text x="404" y="104" text-anchor="end" class="sm">y2</text><text x="404" y="124" text-anchor="end" class="sm">y3</text>
+          <g class="st-line" stroke-width="1">
+            <rect x="410" y="50" width="20" height="20" class="f-soft"/><rect x="430" y="50" width="20" height="20" class="f-trap"/><rect x="450" y="50" width="20" height="20" class="f-trap"/><rect x="470" y="50" width="20" height="20" class="f-trap"/>
+            <rect x="410" y="70" width="20" height="20" class="f-soft"/><rect x="430" y="70" width="20" height="20" class="f-soft"/><rect x="450" y="70" width="20" height="20" class="f-trap"/><rect x="470" y="70" width="20" height="20" class="f-trap"/>
+            <rect x="410" y="90" width="20" height="20" class="f-soft"/><rect x="430" y="90" width="20" height="20" class="f-soft"/><rect x="450" y="90" width="20" height="20" class="f-soft"/><rect x="470" y="90" width="20" height="20" class="f-trap"/>
+            <rect x="410" y="110" width="20" height="20" class="f-soft"/><rect x="430" y="110" width="20" height="20" class="f-soft"/><rect x="450" y="110" width="20" height="20" class="f-soft"/><rect x="470" y="110" width="20" height="20" class="f-soft"/>
+          </g>
+          <g class="f-soft st-line" stroke-width="1">
+            <rect x="510" y="50" width="20" height="20"/><rect x="530" y="50" width="20" height="20"/><rect x="550" y="50" width="20" height="20"/><rect x="570" y="50" width="20" height="20"/>
+            <rect x="510" y="70" width="20" height="20"/><rect x="530" y="70" width="20" height="20"/><rect x="550" y="70" width="20" height="20"/><rect x="570" y="70" width="20" height="20"/>
+            <rect x="510" y="90" width="20" height="20"/><rect x="530" y="90" width="20" height="20"/><rect x="550" y="90" width="20" height="20"/><rect x="570" y="90" width="20" height="20"/>
+            <rect x="510" y="110" width="20" height="20"/><rect x="530" y="110" width="20" height="20"/><rect x="550" y="110" width="20" height="20"/><rect x="570" y="110" width="20" height="20"/>
+          </g>
+          <text x="500" y="168" text-anchor="middle" class="sm">decoder: causal + cross-attention</text>
+          <text x="500" y="186" text-anchor="middle" class="sm muted">seq2seq: translate, summarise</text>
+          <text x="500" y="204" text-anchor="middle" class="sm muted">(its encoder sees everything, like BERT)</text>
+        </svg>
+      </div>
+      <figcaption>Rows are the position doing the attending, columns the positions it may read. Only the decoder-only model hides the future in its self-attention, which is why it can be trained to predict the next token at every position at once. All three families do <strong>not</strong> use the same mask.</figcaption>
+    </figure>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th></th><th>CLM (decoder-only)</th><th>MLM (encoder-only)</th><th>Seq2seq (encoder–decoder)</th></tr></thead>
+        <tbody>
+          <tr><td>Input → output (p29)</td><td>x₁, …, xᵢ₋₁ → P(xᵢ)</td><td>x₁, &lt;mask&gt;, …, x_T → P(&lt;mask&gt;)</td><td>encoder: x₁, &lt;mask&gt;, …, x_T; decoder starts at &lt;go&gt; → P(&lt;mask&gt;)</td></tr>
+          <tr><td>Attention</td><td>masked (causal) self-attention, no cross-attention (p30)</td><td>full self-attention</td><td>encoder full; decoder masked self-attention + cross-attention</td></tr>
+          <tr><td>Loss computed at</td><td>every position</td><td>only the masked positions</td><td>every output position</td></tr>
+          <tr><td>Examples</td><td>GPT-1, GPT-2, GPT-3</td><td>BERT, RoBERTa</td><td>T5, BART</td></tr>
+          <tr><td>HF collator (notebook cell 43)</td><td><code>DataCollatorForLanguageModeling(tok, mlm=False)</code></td><td><code>DataCollatorForLanguageModeling(tok)</code> (mlm=True is the default)</td><td><code>DataCollatorForSeq2Seq</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>For CLM the outputs at the T positions are exactly the T factors of the chain rule: position 1 gives p(x₁), position 4 gives p(x₄ | x₃, x₂, x₁), all computed in one forward pass (p31).</p>
+    <p><span class="k">MLM labels</span> <span class="beyond">Beyond the course</span> The slides show only "&lt;mask&gt; → P(&lt;mask&gt;)". The details below come from BERT and Hugging Face's collator, and §7 of the PYQ analysis lists them as a likely new question.</p>
+    <ul>
+      <li><strong>15%</strong> of the tokens are chosen for prediction (<code>mlm_probability=0.15</code>). Special tokens such as [CLS], [SEP] and [PAD] are never chosen.</li>
+      <li>Of the chosen tokens, <strong>80%</strong> become [MASK], <strong>10%</strong> become a random token and <strong>10%</strong> stay unchanged. The model can't simply learn "predict only where I see [MASK]".</li>
+      <li>Labels keep the original id at chosen positions and are <strong>−100</strong> everywhere else. PyTorch's cross-entropy ignores −100, so the loss counts only the chosen positions.</li>
+      <li>Worked numbers: 1,000 ordinary tokens → about 150 chosen → about 120 [MASK], 15 random, 15 unchanged; about 850 labels are −100.</li>
+    </ul>
+    <div class="stack">
+      <p class="w-sub">MLM batch (BERT): "cat" was chosen</p>
+      <div class="toks"><span class="muted small">input_ids</span> <span class="tok sp">[CLS]</span><span class="tok">the</span><span class="tok hl">[MASK]</span><span class="tok">sat</span><span class="tok">on</span><span class="tok">the</span><span class="tok">mat</span><span class="tok sp">[SEP]</span></div>
+      <div class="toks"><span class="muted small">labels</span> <span class="tok pad">−100</span><span class="tok pad">−100</span><span class="tok hl">cat</span><span class="tok pad">−100</span><span class="tok pad">−100</span><span class="tok pad">−100</span><span class="tok pad">−100</span><span class="tok pad">−100</span></div>
+      <p class="w-sub">CLM batch (GPT-2, mlm=False)</p>
+      <div class="toks"><span class="muted small">input_ids</span> <span class="tok">the</span><span class="tok">cat</span><span class="tok">sat</span><span class="tok">on</span><span class="tok">the</span><span class="tok">mat</span></div>
+      <div class="toks"><span class="muted small">labels</span> <span class="tok">the</span><span class="tok">cat</span><span class="tok">sat</span><span class="tok">on</span><span class="tok">the</span><span class="tok">mat</span> <span class="muted small">(a copy; the model shifts by one inside)</span></div>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>2024T3-Q6 (T10): the collator for causal LM pre-training is <code>DataCollatorForLanguageModeling(tokenizer, mlm=False)</code>; there is no "DataCollatorForCausalLanguageModelling". 2026T1-Q5: an MLM model trained on an unlabelled domain corpus with <code>labels=input_ids</code> is continued pre-training with the MLM objective. The 80/10/10 split and −100 labels have not been asked yet.</p></div>
+    <p class="src">lecture-3 p28–31; pretraining-gpt.md cells 43–50; MLM details: Hugging Face data-collator docs (learning log 2026-10-25)</p>
+  </section>
+
+  <!-- 3.5 ------------------------------------------------------------------ -->
+  <section class="topic" id="mask">
+    <h2><span class="num">3.5</span>The causal mask</h2>
+    <p><span class="k">Intuition</span>During training GPT sees the whole sentence at once, so we must stop each position from reading the words it is supposed to predict. Adding −∞ to those scores makes their softmax weight exactly 0. (New to attention? Read <a href="foundations.html#attention">Foundations → self-attention</a> first.)</p>
+    <div class="formula">
+      <span class="eq" data-tex="\text{weights} = \operatorname{softmax}\!\Big(\frac{QK^{\top}}{\sqrt{d_k}} + M\Big) \text{ row by row}, \qquad M \in \mathbb{R}^{N\times N}">weights = softmax( Q Kᵀ / √d_k + M )   row by row          M is N × N</span>
+      <span class="eq" data-tex="M_{ij} = \begin{cases} 0 &amp; j \le i\\ -\infty &amp; j &gt; i \end{cases} \qquad M = \begin{pmatrix} 0 &amp; -\infty &amp; -\infty &amp; -\infty\\ 0 &amp; 0 &amp; -\infty &amp; -\infty\\ 0 &amp; 0 &amp; 0 &amp; -\infty\\ 0 &amp; 0 &amp; 0 &amp; 0 \end{pmatrix} \qquad (\text{slide p30, } N = 4)">M[i][j] = 0 if j ≤ i,   −∞ if j &gt; i                        (slide p30, N = 4):</span>
+      <span class="eq" data-tex="">    [ 0  −∞  −∞  −∞ ]</span>
+      <span class="eq" data-tex="">    [ 0   0  −∞  −∞ ]</span>
+      <span class="eq" data-tex="">    [ 0   0   0  −∞ ]</span>
+      <span class="eq" data-tex="">    [ 0   0   0   0 ]</span>
+      <span class="why">e^(−∞) = 0, so a masked position gets weight 0 and the rest still sum to 1. The −∞ entries sit strictly above the diagonal (an upper-triangular pattern). The "may attend" pattern of 1s is lower-triangular, diagonal included. Slide p38 writes the masked score as "QᵀK + M" before the 1/√d_k scaling; the order doesn't matter, because −∞ scaled is still −∞.</span>
+    </div>
+    <pre class="code"><code>N = scores.size(-1)
+mask = torch.triu(torch.full((N, N), float('-inf')), diagonal=1)   <span class="c"># −inf strictly above the diagonal</span>
+weights = torch.softmax(scores + mask, dim=-1)                      <span class="c"># softmax over each row</span>
+
+<span class="c"># the same mask in boolean form</span>
+future = torch.triu(torch.ones(N, N), diagonal=1).bool()
+weights = torch.softmax(scores.masked_fill(future, float('-inf')), dim=-1)</code></pre>
+    <p><code>torch.triu(x, diagonal=k)</code> keeps the entries on and above the k-th diagonal and zeros the rest. <code>diagonal=1</code> starts just above the main diagonal: exactly the future. <code>diagonal=0</code> also includes the main diagonal, so each token is hidden from itself, and the first token is left with nothing to look at.</p>
+
+    <div class="widget" id="mask-widget">
+      <h3>Causal mask, step by step</h3>
+      <p class="hint">Example scores are fixed made-up numbers. Row i is the token doing the attending (the query), column j the token being read (the key). Turn on the bug to see what <code>diagonal=0</code> does.</p>
+      <div class="controls">
+        <label for="mw-n"><span>Sequence length N = <output id="mw-nv" for="mw-n">4</output></span><input type="range" id="mw-n" min="3" max="8" step="1" value="4"></label>
+        <label class="inline" for="mw-diag0"><input type="checkbox" id="mw-diag0"> Bug: <code>diagonal=0</code></label>
+      </div>
+      <div class="out">
+        <pre class="code" id="mw-code" aria-live="polite"></pre>
+        <div class="grid-2">
+          <div class="lbl-row"><p class="w-sub">Scores + mask</p><div class="tbl-wrap"><table class="tbl mgrid" id="mw-scores" aria-label="Scores plus mask"></table></div></div>
+          <div class="lbl-row"><p class="w-sub">softmax, row by row</p><div class="tbl-wrap"><table class="tbl mgrid" id="mw-weights" aria-label="Attention weights after softmax"></table></div></div>
+        </div>
+        <p id="mw-msg" class="small"></p>
+        <div class="readout" id="mw-cost"></div>
+      </div>
+    </div>
+
+    <p><span class="k">Cost O(N²)</span>The score matrix has one entry per (query, key) pair, so N² entries per head in every layer. Time and memory for attention grow quadratically with the sequence length N. Embedding lookups, residual additions and the FFN work on each position separately, so they grow only linearly. Worked number: N = 1,024 gives 1,048,576 scores per head per layer, and GPT-2 small (12 layers × 12 heads) computes 150,994,944 per sequence. Doubling N to 2,048 multiplies this by 4.</p>
+    <div class="callout exam"><span class="title">Exam angle</span><p>2026T2-Q8 (3 marks, T10): code with <code>torch.triu(…, diagonal=0)</code>. Correct option: the current token is masked too, the first row is all −∞ and gives NaN. 2026T1-Q15(b): "the attention mask is strictly upper triangular" was marked <strong>true</strong> (it means the −∞ pattern). 2026T1-Q6: the part that is O(N²) is computing the score matrix QKᵀ, not the embeddings, residuals or FFN.</p></div>
+    <p class="src">lecture-3 p30, p38; 2026T2-Q8; 2026T1-Q6, Q15</p>
+  </section>
+
+  <!-- 3.6 ------------------------------------------------------------------ -->
+  <section class="topic" id="gpt">
+    <h2><span class="num">3.6</span>GPT architecture and generation</h2>
+    <p><span class="k">Intuition</span>GPT is the transformer's decoder with the cross-attention removed (there is no encoder to read), stacked n times. Each position ends with a vector that is turned into a probability for every word in the vocabulary.</p>
+    <p><span class="k">Definition</span>Let X be the input sequence (embedded). Then (p33):</p>
+    <div class="formula">
+      <span class="eq" data-tex="h_0 = X \in \mathbb{R}^{T \times d_{\text{model}}} \qquad \text{(token embedding + position embedding)}">h₀ = X ∈ ℝ^(T × d_model)                     token embedding + position embedding</span>
+      <span class="eq" data-tex="h_l = \operatorname{transformer\_block}(h_{l-1}), \qquad l = 1, \dots, n">h_l = transformer_block(h_l−1),   l = 1 … n</span>
+      <span class="eq" data-tex="P(x_i) = \operatorname{softmax}\big(h_n[i]\, W_v\big) \qquad (h_n[i]\text{: the } i\text{-th output vector of the last block})">P(xᵢ) = softmax( h_n[i] W_v )                h_n[i]: the i-th output vector of the last block</span>
+      <span class="eq" data-tex="\mathcal{L} = \sum_{i=1}^{T} \log\,P(x_i \mid x_1, \dots, x_{i-1})">𝓛 = Σ_{i=1..T} log P(xᵢ | x₁, …, xᵢ₋₁)</span>
+    </div>
+    <div class="grid-2">
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th colspan="2">GPT-1 input data (p34)</th></tr></thead>
+          <tbody>
+            <tr><td>Corpus</td><td>BookCorpus: 7,000 unique books, 74 million sentences, about 1 billion words, 16 genres</td></tr>
+            <tr><td>Why it</td><td>Long contiguous text (no shuffling of sentences or paragraphs). The 1B Words benchmark lacks this.</td></tr>
+            <tr><td>Tokenizer</td><td>Byte Pair Encoding</td></tr>
+            <tr><td>Vocab |V|</td><td>40,478</td></tr>
+            <tr><td>Embedding dim</td><td>768</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th colspan="2">GPT-1 model (p35)</th></tr></thead>
+          <tbody>
+            <tr><td>Blocks n</td><td>12 decoder layers</td></tr>
+            <tr><td>Context size</td><td>512</td></tr>
+            <tr><td>Attention heads</td><td>12 (64 dims each)</td></tr>
+            <tr><td>FFN hidden size</td><td>768 × 4 = 3072</td></tr>
+            <tr><td>Activation</td><td>GELU</td></tr>
+            <tr><td>Also</td><td>dropout, layer normalisation, residual connections</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 400 566" role="img" aria-label="GPT stack, bottom to top: input tokens go into a token embedding of size V by d; positions go into a learned position embedding of size L by d; the two are added to give h0. Then a transformer block repeated n times: masked multi-head attention, add and LayerNorm, feed-forward network d to 4d to d with GELU, add and LayerNorm, with residual paths around each sub-layer. On top, the LM head multiplies by W_v, tied to the token embedding, and a softmax gives the next-token distributions p(x1) up to p(x4 given x1, x2, x3).">
+          <defs><marker id="w3a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-fg"/></marker></defs>
+          <text x="200" y="22" text-anchor="middle" class="b">p(x₁), p(x₂ | x₁), …, p(x₄ | x₁, x₂, x₃)</text>
+          <rect x="60" y="34" width="280" height="44" rx="8" class="f-soft st-acc" stroke-width="1.4"/>
+          <text x="200" y="53" text-anchor="middle" class="b sm">LM head: softmax( h<tspan dy="3" font-size="11">n</tspan><tspan dy="-3">[i] W</tspan><tspan dy="3" font-size="11">v</tspan><tspan dy="-3"> )</tspan></text>
+          <text x="200" y="70" text-anchor="middle" class="sm">W<tspan dy="3" font-size="11">v</tspan><tspan dy="-3"> (d × |V|) tied to the token embedding</tspan></text>
+
+          <rect x="30" y="100" width="340" height="312" rx="12" class="f-none st-muted" stroke-width="1" stroke-dasharray="5 4"/>
+          <text x="200" y="122" text-anchor="middle" class="b">Transformer block × n</text>
+          <text x="200" y="139" text-anchor="middle" class="sm muted">h_l = transformer_block(h_l−1)   (GPT-1: n = 12)</text>
+          <rect x="80" y="152" width="240" height="24" rx="7" class="f-surf2"/>
+          <text x="200" y="169" text-anchor="middle" class="sm">Add &amp; LayerNorm</text>
+          <rect x="80" y="196" width="240" height="36" rx="7" class="f-hl"/>
+          <text x="200" y="212" text-anchor="middle" class="b sm" style="fill:var(--hl-ink)">Feed-forward network</text>
+          <text x="200" y="226" text-anchor="middle" class="sm mono" style="fill:var(--hl-ink)">d → 4d → d, GELU</text>
+          <rect x="80" y="252" width="240" height="24" rx="7" class="f-surf2"/>
+          <text x="200" y="269" text-anchor="middle" class="sm">Add &amp; LayerNorm</text>
+          <rect x="80" y="296" width="240" height="36" rx="7" class="f-soft st-acc" stroke-width="1.4"/>
+          <text x="200" y="312" text-anchor="middle" class="b sm">Masked multi-head attention</text>
+          <text x="200" y="326" text-anchor="middle" class="sm">Q, K, V, O: four d × d matrices</text>
+
+          <g class="st-fg" stroke-width="1.3" fill="none">
+            <line x1="200" y1="426" x2="200" y2="334" marker-end="url(#w3a1)"/>
+            <line x1="200" y1="296" x2="200" y2="278" marker-end="url(#w3a1)"/>
+            <line x1="200" y1="252" x2="200" y2="234" marker-end="url(#w3a1)"/>
+            <line x1="200" y1="196" x2="200" y2="178" marker-end="url(#w3a1)"/>
+            <line x1="200" y1="152" x2="200" y2="80" marker-end="url(#w3a1)"/>
+            <path d="M110,466 V436 H188" marker-end="url(#w3a1)"/>
+            <path d="M290,466 V436 H212" marker-end="url(#w3a1)"/>
+            <line x1="110" y1="530" x2="110" y2="508" marker-end="url(#w3a1)"/>
+            <line x1="290" y1="532" x2="290" y2="508" marker-end="url(#w3a1)"/>
+          </g>
+          <g class="st-acc" stroke-width="1.3" fill="none" stroke-dasharray="4 3">
+            <path d="M200,392 H56 V264 H78" marker-end="url(#w3a1)"/>
+            <path d="M200,242 H56 V164 H78" marker-end="url(#w3a1)"/>
+          </g>
+          <text x="62" y="384" class="sm muted">residual</text>
+
+          <circle cx="200" cy="436" r="10" class="f-surf st-muted" stroke-width="1.2"/>
+          <text x="200" y="441" text-anchor="middle" class="b">+</text>
+          <text x="216" y="452" class="sm muted">h₀ (T × d)</text>
+          <rect x="30" y="466" width="160" height="40" rx="7" class="f-surf2 st-muted" stroke-width="1"/>
+          <text x="110" y="483" text-anchor="middle" class="sm b">Token embedding</text>
+          <text x="110" y="499" text-anchor="middle" class="sm mono">|V| × d lookup</text>
+          <rect x="210" y="466" width="160" height="40" rx="7" class="f-surf2 st-muted" stroke-width="1"/>
+          <text x="290" y="483" text-anchor="middle" class="sm b">Position embedding</text>
+          <text x="290" y="499" text-anchor="middle" class="sm mono">L × d, learned</text>
+
+          <g class="f-surf st-muted" stroke-width="1">
+            <rect x="34" y="530" width="34" height="24" rx="5"/><rect x="72" y="530" width="34" height="24" rx="5"/>
+            <rect x="110" y="530" width="34" height="24" rx="5"/><rect x="148" y="530" width="34" height="24" rx="5"/>
+          </g>
+          <text x="51" y="546" text-anchor="middle" class="sm">&lt;go&gt;</text><text x="89" y="546" text-anchor="middle" class="sm">x₁</text>
+          <text x="127" y="546" text-anchor="middle" class="sm">x₂</text><text x="165" y="546" text-anchor="middle" class="sm">x₃</text>
+          <text x="290" y="548" text-anchor="middle" class="sm">positions 0, 1, 2, 3</text>
+        </svg>
+      </div>
+      <figcaption>GPT as the slides draw it (p33–41): token + learned position embeddings form h₀; each of the n identical blocks applies masked multi-head attention and a d → 4d → d feed-forward network, each followed by a residual add and LayerNorm; the last block's vector at each position is multiplied by W_v and passed through a softmax to give that position's next-token distribution.</figcaption>
+    </figure>
+    <p><span class="k">Inside a block</span>Masked multi-head attention (p38): for every head, compute QKᵀ + M, scale by 1/√d_k, softmax, dropout, multiply by V. Concatenate the heads, apply one linear layer (the output projection W_O), dropout, then the residual connection and LayerNorm. The FFN (p39) maps each position's 768-vector up to 3072, applies GELU, maps back to 768, then dropout, residual and LayerNorm. For the block drawn in detail, see <a href="foundations.html#transformer">Foundations → the transformer block</a>.</p>
+    <p><span class="k">Training sample</span>Slide p36 shows one training sequence: a long contiguous passage about Hamming at Bell Labs ("&lt;go&gt; at the bell labs hamming … devising a new &lt;stop&gt;", tokens x₂ … x₅₁₁), filling the 512-token context. With the causal mask, every one of those positions is a next-token prediction in the same forward pass.</p>
+    <p><span class="k">Generation</span>At inference there is no future to hide: start from &lt;go&gt;, get a distribution, pick a token, append it, run again. Each step uses only what has been generated so far, matching the chain rule.</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 520 200" role="img" aria-label="Autoregressive generation. Step 1: the input is go, GPT outputs at. Step 2: the input is go, at; GPT outputs the. Step 3: the input is go, at, the; GPT outputs bell. Each output token is appended to the input of the next step, until stop or max_new_tokens.">
+          <defs><marker id="w3a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-fg"/></marker>
+            <marker id="w3a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-muted"/></marker></defs>
+          <text x="438" y="11" text-anchor="middle" class="sm muted">pick next token</text>
+          <text x="8" y="33" class="sm muted">step 1</text>
+          <text x="8" y="89" class="sm muted">step 2</text>
+          <text x="8" y="145" class="sm muted">step 3</text>
+          <g class="st-muted" stroke-width="1">
+            <rect x="64" y="14" width="44" height="28" rx="6" class="f-surf2"/>
+            <rect x="64" y="70" width="44" height="28" rx="6" class="f-surf2"/><rect x="114" y="70" width="44" height="28" rx="6" class="f-soft"/>
+            <rect x="64" y="126" width="44" height="28" rx="6" class="f-surf2"/><rect x="114" y="126" width="44" height="28" rx="6" class="f-surf2"/><rect x="164" y="126" width="44" height="28" rx="6" class="f-soft"/>
+            <rect x="284" y="14" width="80" height="28" rx="6" class="f-surf"/>
+            <rect x="284" y="70" width="80" height="28" rx="6" class="f-surf"/>
+            <rect x="284" y="126" width="80" height="28" rx="6" class="f-surf"/>
+          </g>
+          <rect x="406" y="14" width="64" height="28" rx="6" class="f-hl"/>
+          <rect x="406" y="70" width="64" height="28" rx="6" class="f-hl"/>
+          <rect x="406" y="126" width="64" height="28" rx="6" class="f-hl"/>
+          <text x="86" y="33" text-anchor="middle" class="sm">&lt;go&gt;</text>
+          <text x="86" y="89" text-anchor="middle" class="sm">&lt;go&gt;</text><text x="136" y="89" text-anchor="middle" class="sm">at</text>
+          <text x="86" y="145" text-anchor="middle" class="sm">&lt;go&gt;</text><text x="136" y="145" text-anchor="middle" class="sm">at</text><text x="186" y="145" text-anchor="middle" class="sm">the</text>
+          <text x="324" y="33" text-anchor="middle" class="b sm">GPT</text>
+          <text x="324" y="89" text-anchor="middle" class="b sm">GPT</text>
+          <text x="324" y="145" text-anchor="middle" class="b sm">GPT</text>
+          <text x="438" y="33" text-anchor="middle" style="fill:var(--hl-ink)">at</text>
+          <text x="438" y="89" text-anchor="middle" style="fill:var(--hl-ink)">the</text>
+          <text x="438" y="145" text-anchor="middle" style="fill:var(--hl-ink)">bell</text>
+          <g class="st-fg" stroke-width="1.3" fill="none">
+            <line x1="114" y1="28" x2="282" y2="28" marker-end="url(#w3a2)"/>
+            <line x1="164" y1="84" x2="282" y2="84" marker-end="url(#w3a2)"/>
+            <line x1="214" y1="140" x2="282" y2="140" marker-end="url(#w3a2)"/>
+            <line x1="366" y1="28" x2="404" y2="28" marker-end="url(#w3a2)"/>
+            <line x1="366" y1="84" x2="404" y2="84" marker-end="url(#w3a2)"/>
+            <line x1="366" y1="140" x2="404" y2="140" marker-end="url(#w3a2)"/>
+          </g>
+          <g class="st-muted" stroke-width="1.3" fill="none" stroke-dasharray="4 3">
+            <path d="M438,42 C438,60 136,52 136,68" marker-end="url(#w3a3)"/>
+            <path d="M438,98 C438,116 186,108 186,124" marker-end="url(#w3a3)"/>
+          </g>
+          <text x="260" y="186" text-anchor="middle">… repeat until &lt;stop&gt; or <tspan class="mono">max_new_tokens</tspan></text>
+        </svg>
+      </div>
+      <figcaption>Autoregressive generation with the course's sample text. The picked token (yellow) is appended to the input (teal) for the next step; the model never sees a token before it has generated it.</figcaption>
+    </figure>
+    <div class="callout note"><span class="title">Course slip</span><p>Slide p39 labels the FFN hidden layer "l = 3042". It is 3072 (768 × 4), as p35 and the parameter count on p42 use.</p></div>
+    <p class="small muted"><span class="beyond">Beyond the course</span> GPT-2 (the model in the notebook) moves each LayerNorm to the <em>start</em> of its sub-layer and adds one final LayerNorm (<code>ln_f</code>) after the last block; that final LayerNorm is why GPT-2's count has "2 per block + 1". It has no &lt;go&gt; token: <code>&lt;|endoftext|&gt;</code> plays the start/end role.</p>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T10: a decoder-only model needs the masked multi-head attention but <strong>no cross-attention</strong> (p30). GPT-1's numbers (12 blocks, 12 heads, d = 768, FFN 3072, context 512, vocab 40,478, GELU, BookCorpus) are the inputs to the parameter questions; 2025T2-Q11 asked for GPT-1's FFN block directly.</p></div>
+    <p class="src">lecture-3 p32–39</p>
+  </section>
+
+  <!-- 3.7 ------------------------------------------------------------------ -->
+  <section class="topic" id="params">
+    <h2><span class="num">3.7</span>Parameter counting</h2>
+    <p><span class="k">Intuition</span>Every parameter lives in a matrix, and every matrix's size comes straight from the config: the vocabulary V, the context length L, the width d, the FFN width d_ff and the number of blocks n. Count each matrix once and add. (Linear-layer counting basics: <a href="foundations.html#embeddings">Foundations → embeddings</a>.)</p>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{token embeddings} &amp;= |V| \times d\\ \text{position embeddings} &amp;= L \times d &amp;&amp; (\text{learned in GPT, not the fixed sinusoids of the original transformer})\\ \text{attention, per block} &amp;= 4d^2\ (+\,4d \text{ biases}) &amp;&amp; (W_Q, W_K, W_V, W_O \in \mathbb{R}^{d\times d})\\ \text{FFN, per block} &amp;= 2\,d\,d_{ff}\ \ (+\,d_{ff} + d \text{ biases})\\ \text{LayerNorm} &amp;= 2d \text{ each } (\gamma, \beta);\ 2 \text{ per block} = 4d;\ \text{GPT-2 adds a final one } (2d)\\ \text{LM head } W_v &amp;= 0 \text{ extra when tied};\ \ +\,|V|\,d \text{ if untied}\\ \text{one block } (d_{ff} = 4d) &amp;= 12d^2 + 13d &amp;&amp; (\text{all biases and both LayerNorms}) \end{aligned}">token embeddings        |V| × d</span>
+      <span class="eq" data-tex="">position embeddings     L × d               (learned in GPT, unlike the fixed sinusoids of the original transformer)</span>
+      <span class="eq" data-tex="">attention, per block    4d²   (+ 4d biases)    W_Q, W_K, W_V, W_O are each d × d</span>
+      <span class="eq" data-tex="">FFN, per block          2·d·d_ff  (+ d_ff + d biases)</span>
+      <span class="eq" data-tex="">LayerNorm               2d each (γ and β); 2 per block = 4d; GPT-2 adds a final one (2d)</span>
+      <span class="eq" data-tex="">LM head W_v             0 extra when tied to the token embedding; + |V|·d if untied</span>
+      <span class="eq" data-tex="">one block, d_ff = 4d    12d² + 13d          (all biases and both LayerNorms)</span>
+      <span class="why">The heads don't change the count. Slide p41 does it per head: W_Q, W_K, W_V are 768 × 64 each, so 3 × 768 × 64 = 147,456 per head, × 12 heads = 1,769,472 = 3 × 768², plus the 768 × 768 output layer. Since h × (d/h) = d, any number of heads gives 3d² + d² = 4d². The sequence length doesn't appear anywhere either.</span>
+    </div>
+    <p><span class="k">The course's GPT-1 count</span>Slides p40–43 count embeddings (token + position), attention weights (no biases) and FFN weights with biases. They leave out LayerNorm and add nothing for W_v.</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Layer</th><th>Formula (GPT-1)</th><th class="r">Exact</th><th class="r">Slide p43 (M)</th></tr></thead>
+        <tbody>
+          <tr><td>Embedding layer</td><td class="mono">40478·768 + 512·768</td><td class="r">31,480,320</td><td class="r">31.3</td></tr>
+          <tr><td>Attention (12 blocks)</td><td class="mono">12 × 4·768²</td><td class="r">28,311,552</td><td class="r">27.6</td></tr>
+          <tr><td>FFN (12 blocks)</td><td class="mono">12 × (2·768·3072 + 3072 + 768)</td><td class="r">56,669,184</td><td class="r">56.4</td></tr>
+          <tr class="tot"><td>Total</td><td></td><td class="r">116,461,056</td><td class="r">116.461056*</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout note"><span class="title">Course slip: rounding on p40–43</span><p>The slide's per-row numbers are truncated, not rounded: 512 × 768 = 393,216 is 0.39M (slide: 0.3M), so the embedding layer is 31.48M (slide: 31.3M); one block's attention is 2,359,296 = 2.36M (slide: 2.3M; and 12 × 147,456 = 1.77M, slide 1.7M), so 12 blocks are 28.31M (slide: 27.6M); 12 × 4,722,432 = 56.67M (slide: 56.4M). The rounded rows add up to 115.3M, but the slide's starred total, 116.461056M "without rounding", is exactly right. In an exam, compute exact numbers and round only at the end.</p></div>
+
+    <div class="widget" id="param-widget">
+      <h3>GPT parameter calculator</h3>
+      <p class="hint">Pick a preset or type your own config. Every row shows its formula with your numbers. Exposed for testing as <code>W3.params(cfg)</code>.</p>
+      <div class="presets" id="pw-presets" role="group" aria-label="Presets"></div>
+      <div class="controls">
+        <label for="pw-V">Vocab |V| <input type="number" id="pw-V" min="0" step="1" value="50257"></label>
+        <label for="pw-L">Context L (n_positions) <input type="number" id="pw-L" min="0" step="1" value="1024"></label>
+        <label for="pw-d">Width d (n_embd) <input type="number" id="pw-d" min="1" step="1" value="768"></label>
+        <label for="pw-n">Blocks n (n_layer) <input type="number" id="pw-n" min="0" step="1" value="12"></label>
+        <label for="pw-dff">FFN width d_ff <input type="number" id="pw-dff" min="1" step="1" value="3072"></label>
+        <label class="inline" for="pw-ff4"><input type="checkbox" id="pw-ff4" checked> d_ff = 4d</label>
+      </div>
+      <div class="controls">
+        <label class="inline" for="pw-pos"><input type="checkbox" id="pw-pos" checked> Positional embeddings (L·d)</label>
+        <label class="inline" for="pw-ab"><input type="checkbox" id="pw-ab" checked> Attention biases (4d)</label>
+        <label class="inline" for="pw-fb"><input type="checkbox" id="pw-fb" checked> FFN biases (d_ff + d)</label>
+        <label class="inline" for="pw-ln"><input type="checkbox" id="pw-ln" checked> 2 LayerNorms per block (4d)</label>
+        <label class="inline" for="pw-fln"><input type="checkbox" id="pw-fln" checked> Final LayerNorm (2d)</label>
+        <label class="inline" for="pw-tied"><input type="checkbox" id="pw-tied" checked> LM head tied to token embedding</label>
+      </div>
+      <div class="out">
+        <p class="focus" id="pw-focus" hidden></p>
+        <p class="pnote" id="pw-note"></p>
+        <div class="total-row"><span class="big" id="pw-total" aria-live="polite"></span><span class="muted" id="pw-total-h"></span></div>
+        <div class="pbar" id="pw-bar" aria-hidden="true"></div>
+        <div class="legend" id="pw-legend"></div>
+        <div class="tbl-wrap"><table class="tbl" id="pw-table" aria-label="Parameter breakdown"></table></div>
+        <div class="readout" id="pw-short"></div>
+      </div>
+    </div>
+
+    <div class="callout trap"><span class="title">Traps the key has used</span>
+      <ul>
+        <li><strong>"Embedding layer" with no mention of positions → token embeddings only.</strong> 2024T3-Q11 (50,257 × 2,048 = 102.93M) and 2025T1-Q15 (50,257 × 1,024 = 51.46M) were keyed that way, although the course's own "Embedding Layer" includes positions. Add L·d only when the question mentions positional embeddings (as 2026T1-Q19 and 2026T2-Q14 do).</li>
+        <li><strong>Heads and sequence length are distractors.</strong> 2026T1-Q18 gave 12 heads and T = 3: the answer is still 4 × 768² = 2,359,296 ≈ 2.4M.</li>
+        <li><strong>Read "Q, K, V" vs "Q, K, V and output", and weights vs weights + biases.</strong> 2025T1-Q14: 3 × 1024² = 3,145,728 (exact integer). 2025T3-Q14: 4 × (1024² + 1024) = 4,198,400 ≈ 4.2M.</li>
+        <li>Check the unit (millions) and the decimals asked for.</li>
+      </ul>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>All six papers. T1 embeddings: (32,000 + 2,048) × 1,024 = 34,865,152 ≈ 34.9M (2026T1-Q19); (65,000 + 4,096) × 1,536 = 106,131,456 ≈ 106.1M (2026T2-Q14); token only 32,000 × 1,024 = 32.8M (2025T2-Q13). T2 attention: 4 × 1,536² = 9,437,184 ≈ 9.4M (2026T2-Q15). T3 FFN: 2 × 768 × 3,072 + 3,072 + 768 = 4,722,432 ≈ 4.7M (2025T2-Q11). A full-model count (all blocks + LayerNorms + tied head) has not been asked yet: the GPT-2 small preset is the one to practise.</p></div>
+    <p class="src">lecture-3 p40–43; pretraining-gpt.md cells 57–60 (124.44M); notes/pyq/ANALYSIS.md T1–T3</p>
+  </section>
+
+  <!-- 3.8 ------------------------------------------------------------------ -->
+  <section class="topic" id="hf">
+    <h2><span class="num">3.8</span>HF Transformers with the PyTorch backend</h2>
+    <p><span class="k">Intuition</span>PyTorch can build and train any model, but you must write the plumbing yourself. Hugging Face packages the common pieces (config, model, data collator, trainer) so pre-training GPT-2 takes a few lines.</p>
+    <p><span class="k">Plain PyTorch</span>Slide p46 recalls that a CNN, an RNN or a transformer is a few lines of <code>nn.Module</code>. Training follows one sequence (p47): samples in storage → <code>torch.tensor</code> → model forward (<code>torch.nn.Module</code>) → loss → <code>torch.autograd</code> computes ∇θ → <code>torch.optim</code> step θ ← θ − η∇θ. The hard part is feeding data (p48): plain Python can't fetch the next batch while the model trains (the slide blames Python's GIL), samples need shuffling, and splitting batches across GPUs or nodes is complex. A <code>DataLoader</code> handles all three (p50).</p>
+    <p><span class="k">The notebook's sections</span>(p51) Dataset: <code>from datasets import load_dataset</code> · Tokenizer: <code>from transformers import AutoTokenizer</code> · DataLoader: <code>DataCollatorForLanguageModeling</code> · Model: <code>GPT2Config, GPT2LMHeadModel</code> · Training: <code>TrainingArguments, Trainer</code>.</p>
+    <pre class="code"><code>from transformers import GPT2Config, GPT2LMHeadModel
+
+configuration = GPT2Config()                 <span class="c"># defaults = GPT-2 small: vocab 50257, n_positions 1024,</span>
+                                             <span class="c">#   n_embd 768, n_layer 12, n_head 12, n_inner None (= 4 × 768)</span>
+model = GPT2LMHeadModel(configuration)       <span class="c"># built from a config: weights initialised RANDOMLY</span>
+
+num_parameters = 0                           <span class="c"># the course's way to count (cell 60)</span>
+for param in model.parameters():
+    num_parameters += param.numel()
+print(f'Number of Parameters:{num_parameters/10**6:.2f}M')   <span class="c"># 124.44M</span>
+
+tiny = GPT2Config(vocab_size=32000, n_positions=512, n_embd=256, n_layer=4, n_head=4)  <span class="c"># your own size</span>
+trained = GPT2LMHeadModel.from_pretrained('gpt2')            <span class="c"># downloads trained weights instead</span></code></pre>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Class</th><th>What it is</th></tr></thead>
+        <tbody>
+          <tr><td><code>GPT2Config</code></td><td>Only the architecture's hyperparameters: <code>vocab_size</code>, <code>n_positions</code> (context length; older Hub configs also print <code>n_ctx</code>), <code>n_embd</code> (d), <code>n_layer</code>, <code>n_head</code>, <code>n_inner</code> (d_ff; <code>None</code> means 4d)</td></tr>
+          <tr><td><code>GPT2LMHeadModel</code></td><td>The GPT-2 body (<code>transformer</code>: <code>wte</code> Embedding(50257, 768), <code>wpe</code> Embedding(1024, 768), 12 × <code>GPT2Block</code>) plus the LM head. Returns logits over V at every position, and the loss when you pass <code>labels</code>.</td></tr>
+          <tr><td><code>from_pretrained(name or path)</code></td><td>Loads config <em>and</em> trained weights from the Hub or a checkpoint folder (the notebook reloads <code>out/checkpoint-1000/</code>).</td></tr>
+          <tr><td><code>AutoTokenizer</code>, <code>AutoModelForCausalLM</code>, <code>AutoModelForSequenceClassification</code>, <code>AutoModelForMaskedLM</code></td><td>"Auto" classes read the checkpoint's config and pick the matching class for you (week 3–4 notebooks).</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted"><span class="beyond">Beyond the course</span> <code>model.num_parameters()</code> gives the same 124,439,808 in one call. In the printed model, <code>attn.c_attn</code> is one fused 768 → 2304 layer holding Q, K and V together, and <code>c_proj</code> is W_O, so the count is still 4d² + 4d. The LM head is <code>Linear(768, 50257, bias=False)</code> sharing <code>wte</code>'s weights, which is why it adds nothing.</p>
+    <div class="callout exam"><span class="title">Exam angle</span><p>2025T2-Q12: for a causal LM with given sizes, the right config line is <code>GPT2Config(vocab_size=32000, n_embd=1024, n_layer=24, n_head=16)</code>, not <code>BertConfig</code> or <code>T5Config</code>. 2025T1-Q16: <code>n_ctx</code> is the maximum input length in tokens. 2024T3-Q12: read the context length from <code>max_position_embeddings</code>.</p></div>
+    <p class="src">lecture-3 p44–51; pretraining-gpt.md cells 52–60, 87–88</p>
+  </section>
+
+  <!-- 3.9 ------------------------------------------------------------------ -->
+  <section class="topic" id="pipeline">
+    <h2><span class="num">3.9</span>The pre-training notebook, step by step</h2>
+    <p><span class="k">Intuition</span>Load text, turn it into fixed-length chunks of token ids, let a collator build batches with labels, build a random GPT-2, set the training knobs, train.</p>
+    <ol>
+      <li><strong>Data.</strong> <code>load_dataset('bookcorpus', split='all')</code> gives 74,004,228 rows (sentences, about 1 billion words). Most samples are far shorter than 60 and the average length is 13, which is why padding them would waste compute.</li>
+      <li><strong>Tokenizer.</strong> <code>AutoTokenizer.from_pretrained('gpt2')</code>: byte-level BPE, vocab 50,257, <code>model_max_length</code> 1024. Its only special token is <code>&lt;|endoftext|&gt;</code> (id 50,256), used as bos, eos and unk. It has <strong>no pad token</strong>, so the notebook sets <code>tokenizer.pad_token = '&lt;|endoftext|&gt;'</code> to avoid errors from HF.</li>
+      <li><strong>Chunk, don't pad.</strong> Padding a 1-token sentence to 50 wastes compute, and consecutive sentences continue each other. So tokenize, concatenate and cut into 1,024-token chunks: 1,055,117 chunks × 1,024 = 1.08 billion tokens, with no padding. <code>train_test_split(test_size=0.007, seed=42)</code> → 1,047,731 train / 7,386 test.</li>
+      <li><strong>Collator.</strong> <code>DataCollatorForLanguageModeling(tokenizer, mlm=False)</code> returns PyTorch tensors <code>input_ids</code>, <code>attention_mask</code> and <code>labels</code>, where labels = input_ids. The shift by one happens later, when the model computes the loss (the notebook says "in the training loop").</li>
+      <li><strong>Model.</strong> <code>GPT2LMHeadModel(GPT2Config())</code>, random weights, 124.44M parameters.</li>
+      <li><strong>Train.</strong> <code>TrainingArguments(...)</code> + <code>Trainer(...)</code>, then <code>trainer.train()</code>.</li>
+    </ol>
+    <pre class="code"><code><span class="c"># Step 3 is an exercise in the notebook (cell 34); one way to write it:</span>
+def tokenize(batch):
+    return tokenizer(batch['text'])
+
+def chunk(batch, block=1024):
+    ids = [t for seq in batch['input_ids'] for t in seq]      <span class="c"># concatenate</span>
+    n = (len(ids) // block) * block                            <span class="c"># drop the leftover tail</span>
+    chunks = [ids[i:i + block] for i in range(0, n, block)]
+    return {'input_ids': chunks, 'attention_mask': [[1] * block for _ in chunks]}
+
+tok = ds_full.map(tokenize, batched=True, remove_columns=['text'])
+ds_chunked = tok.map(chunk, batched=True, remove_columns=tok.column_names)
+
+data_collator = DataCollatorForLanguageModeling(tokenizer, mlm=False)
+
+training_args = TrainingArguments(output_dir='out',
+                                  eval_strategy='steps', eval_steps=500,
+                                  num_train_epochs=1,
+                                  per_device_train_batch_size=8, per_device_eval_batch_size=8,
+                                  bf16=False, fp16=False, tf32=False,
+                                  adam_beta1=0.9, adam_beta2=0.999,
+                                  learning_rate=2e-5, weight_decay=0.01,
+                                  gradient_accumulation_steps=1,
+                                  logging_strategy='steps', logging_steps=500,
+                                  save_steps=1000, save_total_limit=15,
+                                  report_to='wandb')
+trainer = Trainer(model=model, args=training_args,
+                  train_dataset=ds_split['train'], eval_dataset=ds_split['test'],
+                  data_collator=data_collator)
+results = trainer.train()        <span class="c"># sits in a MARKDOWN cell in the repo notebook: convert it to code</span></code></pre>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Argument</th><th>What it does</th><th>Notebook</th></tr></thead>
+        <tbody>
+          <tr><td><code>output_dir</code></td><td>Folder for checkpoints (<code>out/checkpoint-1000/</code>, …)</td><td>'out'</td></tr>
+          <tr><td><code>per_device_train_batch_size</code></td><td>Sequences per GPU per forward/backward pass (8 needed about 27 GB on their GPU)</td><td>8</td></tr>
+          <tr><td><code>gradient_accumulation_steps</code></td><td>Add up gradients over k batches, then make one optimizer step: effective batch × k at the same memory</td><td>1</td></tr>
+          <tr><td><code>learning_rate</code></td><td>Step size (the peak value if a schedule is used)</td><td>2e-5</td></tr>
+          <tr><td><code>lr_scheduler_type</code> <span class="beyond">Beyond the course</span></td><td>How the learning rate changes during training; the default "linear" decays it to 0</td><td>default</td></tr>
+          <tr><td><code>warmup_steps</code> <span class="beyond">Beyond the course</span></td><td>Raise the learning rate linearly from 0 over the first steps; stabilises early training when the weights are still far from good</td><td>not set</td></tr>
+          <tr><td><code>weight_decay</code></td><td>Penalises large weights (L2-style regularisation; AdamW applies it directly to the weights)</td><td>0.01</td></tr>
+          <tr><td><code>adam_beta1</code>, <code>adam_beta2</code></td><td>Adam's moving-average factors (<a href="foundations.html#adam">Foundations → Adam</a>)</td><td>0.9, 0.999</td></tr>
+          <tr><td><code>max_grad_norm</code> <span class="beyond">Beyond the course</span></td><td>Gradient clipping: if the gradient's overall norm exceeds this value it is scaled down, so no single update is drastic (default 1.0)</td><td>default</td></tr>
+          <tr><td><code>num_train_epochs</code> / <code>max_steps</code></td><td>Passes over the data; <code>max_steps</code>, when set, overrides epochs</td><td>1 epoch</td></tr>
+          <tr><td><code>logging_strategy</code>, <code>logging_steps</code></td><td>How often the training loss is logged</td><td>'steps', 500</td></tr>
+          <tr><td><code>eval_strategy</code>, <code>eval_steps</code></td><td>When the validation loss is computed (older name: <code>evaluation_strategy</code>)</td><td>'steps', 500</td></tr>
+          <tr><td><code>save_strategy</code>, <code>save_steps</code>, <code>save_total_limit</code></td><td>When checkpoints are written and how many are kept</td><td>steps, 1000, 15</td></tr>
+          <tr><td><code>fp16</code> / <code>bf16</code> / <code>tf32</code></td><td>Mixed precision (fp16: low dynamic range; bf16: high dynamic range) and faster tf32 matrix multiplies</td><td>all False</td></tr>
+          <tr><td><code>report_to</code></td><td>Experiment tracker</td><td>'wandb'</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout note"><span class="title">Running it on Colab today</span>
+      <ul>
+        <li><code>wandb.init(...)</code> (cell 67) and <code>trainer.train()</code> (cell 75) sit in <strong>markdown</strong> cells, so they never run until you convert them to code. Without a W&amp;B login, use <code>report_to='none'</code>.</li>
+        <li>A T4 GPU supports fp16 only: set <code>fp16=True</code>. bf16 and tf32 need an Ampere GPU (A100, L4); the notebook notes that the V100 lacked them too.</li>
+        <li>The original run used much larger GPUs (V100 32 GB, 2×L4, an A100-80GB node). On a T4, train a tiny config or a subset.</li>
+        <li><code>load_dataset('bookcorpus')</code> fails on <code>datasets&gt;=4</code>: <code>!pip install "datasets&lt;4"</code>, then <code>load_dataset("bookcorpus", split="train", trust_remote_code=True)</code>.</li>
+        <li>Newer <code>transformers</code> renamed <code>Trainer(tokenizer=...)</code> to <code>processing_class=...</code> (this notebook passes neither) and <code>evaluation_strategy</code> to <code>eval_strategy</code>.</li>
+      </ul>
+    </div>
+    <p class="small muted"><span class="beyond">Beyond the course</span> With <code>mlm=False</code> the collator sets labels to −100 wherever the token equals the pad id. Since GPT-2's pad token is <code>&lt;|endoftext|&gt;</code>, genuine end-of-text tokens are also dropped from the loss. With packed 1,024-token chunks no padding is added anyway.</p>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T11: training starts with <code>trainer.train()</code> (2025T1-Q5); <code>max_grad_norm</code> prevents drastic updates (2025T3-Q4); <code>weight_decay</code> is the penalty on large weights (2026T1-Q8); warmup ramps the learning rate up linearly and stabilises early training, and doesn't save memory (2026T1-Q16); <code>save_strategy</code> controls how often checkpoints are saved (2025T2-Q8); fp16 + gradient accumulation (2026T2-Q9, 2026T1-Q12). T10: forgetting <code>pad_token = eos_token</code> makes the collator fail when it pads, and <code>pad_token_id = 0</code> would pad with the real token "!" (2026T2-Q10).</p></div>
+    <p class="src">pretraining-gpt.md cells 4–83; COURSE_MAP.md known issues</p>
+  </section>
+
+  <!-- 3.10 ----------------------------------------------------------------- -->
+  <section class="topic" id="tokens">
+    <h2><span class="num">3.10</span>Tokens and steps</h2>
+    <p><span class="k">Intuition</span>One optimizer step (an "update") eats a fixed block of tokens: every GPU processes its batch, gradient accumulation repeats that k times, and each sequence has L tokens. Multiply them out, then divide the corpus by that block.</p>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{effective batch } B &amp;= \texttt{per\_device\_train\_batch\_size} \times \texttt{gradient\_accumulation\_steps} \times \#\text{GPUs} &amp;&amp; (\text{sequences})\\ \text{tokens per update} &amp;= B \times L &amp;&amp; (L = \text{sequence length})\\ \text{tokens after } S \text{ updates} &amp;= S \times B \times L\\ \text{updates per epoch} &amp;= \frac{\text{dataset tokens}}{B \times L} = \frac{\text{number of sequences}}{B} \end{aligned}">effective batch B   = per_device_train_batch_size × gradient_accumulation_steps × #GPUs   (sequences)</span>
+      <span class="eq" data-tex="">tokens per update   = B × L                                                         (L = sequence length)</span>
+      <span class="eq" data-tex="">tokens after S      = S × B × L</span>
+      <span class="eq" data-tex="">updates per epoch   = dataset tokens ÷ (B × L)  =  number of sequences ÷ B</span>
+      <span class="why">2024T3-Q13: 1,000 × 16 × 2 × 2,048 = 65,536,000 ≈ 65.54M tokens. 2024T3-Q14: 10¹⁰ ÷ 65,536 = 152,587.9 updates, entered in thousands, rounded down: 152. When the question gives no GPU count, use 1.</span>
+    </div>
+    <div class="widget" id="tok-widget">
+      <h3>Tokens-per-step calculator</h3>
+      <p class="hint">Exposed for testing as <code>W3.tokens(cfg)</code>. The dataset size accepts plain or scientific notation (1e10).</p>
+      <div class="presets" id="tw-presets" role="group" aria-label="Presets"></div>
+      <div class="controls">
+        <label for="tw-b">per_device_train_batch_size <input type="number" id="tw-b" min="1" step="1" value="16"></label>
+        <label for="tw-g">gradient_accumulation_steps <input type="number" id="tw-g" min="1" step="1" value="2"></label>
+        <label for="tw-n">Number of GPUs <input type="number" id="tw-n" min="1" step="1" value="1"></label>
+        <label for="tw-L">Sequence length L <input type="number" id="tw-L" min="1" step="1" value="2048"></label>
+        <label for="tw-s">Optimizer steps S <input type="number" id="tw-s" min="0" step="1" value="1000"></label>
+        <label for="tw-data">Dataset size <input type="text" inputmode="decimal" id="tw-data" value="1e10"></label>
+        <label for="tw-unit">Dataset unit <select id="tw-unit"><option value="tokens">tokens</option><option value="seqs">sequences</option></select></label>
+      </div>
+      <div class="out">
+        <p class="pnote" id="tw-note"></p>
+        <div class="total-row"><span class="big" id="tw-big" aria-live="polite"></span><span class="muted" id="tw-big-h"></span></div>
+        <div class="readout" id="tw-out"></div>
+      </div>
+    </div>
+    <div class="callout note"><span class="title">Two batch sizes in the notebook</span><p>The printed <code>TrainingArguments</code> use 8 sequences per device and no accumulation, and cell 70 says <code>save_steps=1000</code> means "8 million tokens" (8 × 1,024 × 1,000 = 8,192,000), which matches one GPU. The checkpoint comments use an effective batch of 128: "128 × 1024 × 1000 = 131 million tokens" at checkpoint-1000, "520 million" at checkpoint-4000 (524,288,000) and "1 billion" at checkpoint-8000 (1,048,576,000). Those checkpoints came from the multi-GPU run, and the notebook doesn't show how its 128 was split across devices. 1,047,731 ÷ 128 ≈ 8,185 updates, which matches its last checkpoint, <code>checkpoint-8185</code>.</p></div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T5: 2024T3-Q13/14 (above) and 2026T2-Q18: 8 × 4 × 4,096 × 10,000 = 1,310,720,000 ≈ 1310.7M tokens. 2026T2-Q9: with batch 2 and accumulation 8 the effective batch is 16 and the optimizer steps once every 8 batches. Gradient accumulation raises the effective batch; it doesn't change how many samples an epoch sees.</p></div>
+    <p class="src">notes/pyq/ANALYSIS.md T5; pretraining-gpt.md cells 70, 88, 96–99</p>
+  </section>
+
+  <!-- 3.11 ----------------------------------------------------------------- -->
+  <section class="topic" id="generate">
+    <h2><span class="num">3.11</span>Generating text</h2>
+    <p><span class="k">Intuition</span>Generation runs the loop from 3.6. The only choice is how to pick each next token from the model's distribution: always the top one, or a random draw from the most likely few.</p>
+    <pre class="code"><code>model = GPT2LMHeadModel.from_pretrained('out/checkpoint-1000/')
+prompt = "let us have a fun today. What do you say?"
+inputs = tokenizer(prompt, return_tensors='pt', padding=True)    <span class="c"># must be PyTorch tensors</span>
+outputs = model.generate(**inputs, max_new_tokens=100, do_sample=True, top_k=10, top_p=0.95)
+tokenizer.batch_decode(outputs, skip_special_tokens=True)       <span class="c"># ids → text (prompt included)</span>
+<span class="c"># log: Setting `pad_token_id` to `eos_token_id`:50256 for open-end generation.</span></code></pre>
+    <ul>
+      <li><code>**inputs</code> unpacks <code>input_ids</code> and <code>attention_mask</code> into the call.</li>
+      <li><code>max_new_tokens=100</code>: generate at most 100 tokens after the prompt.</li>
+      <li><code>do_sample=True</code>: draw the next token at random from the (filtered) distribution instead of always taking the most likely one.</li>
+      <li><code>top_k=10</code>: only the 10 most likely tokens can be drawn. <code>top_p=0.95</code> (the "top-p" strategy the notebook names): keep the smallest set of top tokens whose probabilities add up to at least 0.95.</li>
+    </ul>
+    <p><span class="k">Worked example</span>Next-token probabilities after "I enjoyed reading a": book 0.50, novel 0.20, letter 0.15, map 0.10, thermometer 0.05.</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Strategy</th><th>Candidates (renormalised)</th></tr></thead>
+        <tbody>
+          <tr><td>Greedy, <code>do_sample=False</code> <span class="beyond">Beyond the course</span></td><td>always "book"</td></tr>
+          <tr><td><code>do_sample=True, top_k=2</code></td><td>book 0.714, novel 0.286</td></tr>
+          <tr><td><code>do_sample=True, top_p=0.8</code></td><td>0.50 + 0.20 + 0.15 = 0.85 ≥ 0.8 → book 0.588, novel 0.235, letter 0.176</td></tr>
+          <tr><td><code>temperature=0.5</code> <span class="beyond">Beyond the course</span></td><td>divide logits by 0.5 (square the probabilities, renormalise): book 0.769, novel 0.123, letter 0.069, map 0.031, thermometer 0.008. A temperature below 1 sharpens, above 1 flattens.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The notebook generates from three checkpoints: after 131M tokens the text barely holds a sentence together; after 520M and about 1B tokens it becomes noticeably more fluent, though still odd. More pre-training tokens give a better language model.</p>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Generation and decoding have not been asked yet (ANALYSIS §7 lists them as a likely new topic). Know what <code>max_new_tokens</code>, <code>do_sample</code>, <code>top_k</code> and <code>top_p</code> do, that output ids include the prompt, and that <code>batch_decode(..., skip_special_tokens=True)</code> turns ids back into text.</p></div>
+    <p class="src">pretraining-gpt.md cells 86–99; decoding details: Hugging Face generation docs</p>
+  </section>
+
+  <!-- 3.12 ----------------------------------------------------------------- -->
+  <section class="topic" id="practice">
+    <h2><span class="num">3.12</span>Practice</h2>
+    <p>Fresh questions in the exam's style (no negative marking; an MSQ needs every correct option and nothing else). Do the arithmetic on paper first, then check.</p>
+    <div class="qset">
+      <p class="qscore"></p>
+
+      <div class="q" id="q-w3-1" data-type="sa" data-answer="62.75" data-tol="0.01" data-unit="million" data-marks="4">
+        <p class="q-stem">A decoder-only model has a vocabulary of 48,000 tokens, a maximum context length of 1,024 and an embedding dimension of 1,280. It uses learned positional embeddings. Compute the total number of parameters in the token embeddings plus the positional embeddings, in millions, rounded to two decimal places.</p>
+        <div class="q-explain" hidden>
+          <p>T1: (V + L) × d = (48,000 + 1,024) × 1,280 = 49,024 × 1,280 = 62,750,720 ≈ <strong>62.75M</strong>. The question names positional embeddings, so L·d = 1,310,720 is included.</p>
+        </div>
+      </div>
+
+      <div class="q" id="q-w3-2" data-type="mcq" data-answer="a" data-marks="2">
+        <p class="q-stem">A causal LM config lists <code>vocab_size=64000</code>, <code>n_positions=4096</code> and <code>n_embd=2048</code>, with learned positions. A question asks only for the parameters in the <strong>token embedding matrix</strong>. Which is correct?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="q-w3-2" value="a"> 131.07 million</label>
+          <label><input type="radio" name="q-w3-2" value="b"> 139.46 million</label>
+          <label><input type="radio" name="q-w3-2" value="c"> 8.39 million</label>
+          <label><input type="radio" name="q-w3-2" value="d"> 262.14 million</label>
+        </div>
+        <div class="q-explain" hidden>
+          <p>Token embeddings are V × d = 64,000 × 2,048 = 131,072,000 ≈ 131.07M. (b) adds the positional embeddings (4,096 × 2,048 = 8,388,608), (c) is those positional embeddings alone, and (d) doubles the matrix as if the LM head were untied.</p>
+        </div>
+      </div>
+
+      <div class="q" id="q-w3-3" data-type="sa" data-answer="16.79" data-tol="0.01" data-unit="million" data-marks="4">
+        <p class="q-stem">One transformer block has d_model = 2,048 and 32 attention heads, and is run on sequences of 512 tokens. Count the parameters of the query, key, value and output projections, <strong>including biases</strong>. Give the answer in millions, rounded to two decimal places.</p>
+        <div class="q-explain" hidden>
+          <p>T2: 4d² + 4d = 4 × 2,048² + 4 × 2,048 = 16,777,216 + 8,192 = 16,785,408 ≈ <strong>16.79M</strong>. The 32 heads (64 dimensions each) and the 512-token length don't change the count.</p>
+        </div>
+      </div>
+
+      <div class="q" id="q-w3-4" data-type="sa" data-answer="5.79" data-tol="0.01" data-unit="million" data-marks="4">
+        <p class="q-stem">A tiny GPT-2-style model has: vocabulary 10,000; context length 256 with learned positional embeddings; d = 256; 4 blocks; FFN width 4d; biases in every linear layer; two LayerNorms per block plus one final LayerNorm; an LM head tied to the token embedding. What is its total parameter count, in millions, rounded to two decimal places?</p>
+        <div class="q-explain" hidden>
+          <p>Token embeddings 10,000 × 256 = 2,560,000. Positions 256 × 256 = 65,536.</p>
+          <p>One block = 12d² + 13d = 12 × 65,536 + 13 × 256 = 786,432 + 3,328 = 789,760 (attention 263,168 + FFN 525,568 + LayerNorms 1,024). Four blocks = 3,159,040. Final LayerNorm 2 × 256 = 512. Tied head: 0.</p>
+          <p>Total = 2,560,000 + 65,536 + 3,159,040 + 512 = 5,785,088 ≈ <strong>5.79M</strong>. An untied head would add another 2,560,000 (8.35M). Check it with the calculator above.</p>
+        </div>
+      </div>
+
+      <div class="q" id="q-w3-5" data-type="mcq" data-answer="a" data-marks="3">
+        <p class="q-stem">This attention code prints <code>tensor([nan, nan, nan, nan])</code> for the first row of weights:</p>
+        <pre class="code"><code>N = scores.size(-1)
+mask = torch.triu(torch.full((N, N), float('-inf')), diagonal=0)
+weights = torch.softmax(scores + mask, dim=-1)</code></pre>
+        <p class="q-stem">Which single change gives a correct causal mask, where each token attends to itself and earlier tokens only?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="q-w3-5" value="a"> Change <code>diagonal=0</code> to <code>diagonal=1</code></label>
+          <label><input type="radio" name="q-w3-5" value="b"> Change <code>diagonal=0</code> to <code>diagonal=-1</code></label>
+          <label><input type="radio" name="q-w3-5" value="c"> Replace <code>torch.triu</code> with <code>torch.tril</code></label>
+          <label><input type="radio" name="q-w3-5" value="d"> Apply the softmax over <code>dim=0</code> instead of <code>dim=-1</code></label>
+        </div>
+        <div class="q-explain" hidden>
+          <p>With <code>diagonal=0</code> the main diagonal is masked too, so row 0 is all −∞ and its softmax is 0/0 = NaN. <code>diagonal=1</code> masks only j &gt; i. (b) masks even more (the diagonal and the one below it). (c) with <code>tril</code> masks the diagonal and the past, leaving only the future visible. (d) normalises columns instead of rows, and the last column is still all −∞.</p>
+        </div>
+      </div>
+
+      <div class="q" id="q-w3-6" data-type="msq" data-answer="a,b,d" data-marks="3">
+        <p class="q-stem">A student pre-trains GPT-2 with the course pipeline. Which statements are correct?</p>
+        <div class="q-opts">
+          <label><input type="checkbox" name="q-w3-6" value="a"> The <code>gpt2</code> tokenizer has no padding token, so a collator that pads raises an error until one is set.</label>
+          <label><input type="checkbox" name="q-w3-6" value="b"> <code>tokenizer.pad_token = tokenizer.eos_token</code> reuses <code>&lt;|endoftext|&gt;</code> (id 50,256) as the padding token.</label>
+          <label><input type="checkbox" name="q-w3-6" value="c"> Token id 0 is reserved for padding in GPT-2's vocabulary, so <code>pad_token_id = 0</code> is a safe alternative.</label>
+          <label><input type="checkbox" name="q-w3-6" value="d"> When the corpus is concatenated and cut into full 1,024-token chunks, no padding tokens are added during pre-training.</label>
+          <label><input type="checkbox" name="q-w3-6" value="e"> GPT-2 uses bidirectional self-attention, so right-padding would let tokens see the future.</label>
+        </div>
+        <div class="q-explain" hidden>
+          <p>(a), (b): GPT-2's only special token is <code>&lt;|endoftext|&gt;</code>; the notebook sets it as the pad token "to avoid errors from HF". (c) is false: id 0 is the real token "!". (d) is the notebook's reason for chunking (cells 26–28). (e) is false: GPT-2 uses causal (masked) self-attention.</p>
+        </div>
+      </div>
+
+      <div class="q" id="q-w3-7" data-type="mcq" data-answer="a" data-marks="2">
+        <p class="q-stem"><code>DataCollatorForLanguageModeling(tokenizer, mlm=False)</code> builds a batch for GPT-2. What does it put in <code>labels</code>?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="q-w3-7" value="a"> A copy of <code>input_ids</code> (padding positions set to −100); the model shifts by one position when it computes the loss</label>
+          <label><input type="radio" name="q-w3-7" value="b"> <code>input_ids</code> shifted one position left by the collator, so <code>labels[t] = input_ids[t+1]</code></label>
+          <label><input type="radio" name="q-w3-7" value="c"> −100 everywhere except about 15% of positions, which keep their original ids</label>
+          <label><input type="radio" name="q-w3-7" value="d"> The class label from the dataset's <code>label</code> column</label>
+        </div>
+        <div class="q-explain" hidden>
+          <p>For CLM the input ids serve as the labels, and the shift happens later (notebook cell 50; inside the model's loss). (c) describes MLM (<code>mlm=True</code>). (d) is sequence classification, not language modelling.</p>
+        </div>
+      </div>
+
+      <div class="q" id="q-w3-8" data-type="msq" data-answer="a,c,d" data-marks="3">
+        <p class="q-stem">Which statements about transformer model families and their objectives are correct?</p>
+        <div class="q-opts">
+          <label><input type="checkbox" name="q-w3-8" value="a"> An encoder-only model such as BERT uses the tokens on both sides of a [MASK] to predict it.</label>
+          <label><input type="checkbox" name="q-w3-8" value="b"> A decoder-only model such as GPT needs a cross-attention layer to read its own prompt.</label>
+          <label><input type="checkbox" name="q-w3-8" value="c"> To learn to translate English court orders into Tamil from paired examples, an encoder–decoder model such as T5 or BART is the natural fit.</label>
+          <label><input type="checkbox" name="q-w3-8" value="d"> At inference a decoder-only model generates one token at a time and feeds each new token back in as input.</label>
+          <label><input type="checkbox" name="q-w3-8" value="e"> The CLM objective computes the loss only at the roughly 15% of positions that were masked.</label>
+        </div>
+        <div class="q-explain" hidden>
+          <p>(a) MLM uses full, bidirectional attention. (b) is false: decoder-only models need masked self-attention but no cross-attention, because there is no encoder (lecture-3 p30). (c) Translation is sequence-to-sequence. (d) is autoregressive generation. (e) is false: CLM predicts the next token at every position; the 15% rule belongs to MLM.</p>
+        </div>
+      </div>
+
+      <div class="q" id="q-w3-9" data-type="sa" data-answer="19073" data-tol="0" data-marks="4">
+        <p class="q-stem">Pre-training runs on 4 GPUs with <code>per_device_train_batch_size=8</code> and <code>gradient_accumulation_steps=4</code>. Every sequence is packed to 2,048 tokens and the corpus holds 5 × 10⁹ tokens. How many optimizer updates make up one epoch? Round down to an integer.</p>
+        <div class="q-explain" hidden>
+          <p>T5: effective batch = 8 × 4 × 4 = 128 sequences; tokens per update = 128 × 2,048 = 262,144. Updates = 5,000,000,000 ÷ 262,144 = 19,073.49 → <strong>19,073</strong>.</p>
+        </div>
+      </div>
+
+      <div class="q" id="q-w3-10" data-type="msq" data-answer="a,b,c" data-marks="3">
+        <p class="q-stem">Consider this configuration on a single GPU:</p>
+        <pre class="code"><code>TrainingArguments(output_dir="out", per_device_train_batch_size=4,
+                  gradient_accumulation_steps=16, learning_rate=3e-4,
+                  warmup_steps=200, weight_decay=0.1, max_grad_norm=1.0,
+                  fp16=True, save_strategy="steps", save_steps=500)</code></pre>
+        <p class="q-stem">Which statements are correct?</p>
+        <div class="q-opts">
+          <label><input type="checkbox" name="q-w3-10" value="a"> Each optimizer update uses gradients from 64 sequences.</label>
+          <label><input type="checkbox" name="q-w3-10" value="b"> <code>weight_decay=0.1</code> penalises large weights, acting like L2 regularisation.</label>
+          <label><input type="checkbox" name="q-w3-10" value="c"> <code>max_grad_norm=1.0</code> scales the gradient down whenever its overall norm exceeds 1.0, which limits drastic updates.</label>
+          <label><input type="checkbox" name="q-w3-10" value="d"> <code>warmup_steps=200</code> holds the learning rate at 0 for the first 200 steps, then jumps to 3e-4.</label>
+          <label><input type="checkbox" name="q-w3-10" value="e"> <code>save_steps=500</code> evaluates the model on the eval set every 500 steps.</label>
+        </div>
+        <div class="q-explain" hidden>
+          <p>(a) 4 × 16 × 1 GPU = 64. (b) and (c) are the T11 meanings. (d) is false: warmup raises the learning rate linearly from 0 to 3e-4 over the 200 steps. (e) is false: <code>save_steps</code> writes checkpoints; evaluation is set by <code>eval_strategy</code> / <code>eval_steps</code>.</p>
+        </div>
+      </div>
+    </div>
+    <p class="src">fresh questions on templates T1, T2, T3, T5, T10, T11 (notes/pyq/ANALYSIS.md); numbers checked in Python</p>
+  </section>
+</main>
+<script src="guide.js"></script>
+<script>
+(function () {
+  "use strict";
+  var G = window.G;
+
+  function toNum(v) {
+    var s = String(v === undefined || v === null ? "" : v).replace(/[,_\s]/g, "");
+    if (s === "") return NaN;
+    return Number(s);
+  }
+  function f(n) { return G.fmt(n, 0); }
+  function pick(a, b, def) { return a !== undefined ? !!a : (b !== undefined ? !!b : def); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+  /* ---------- W3.params(cfg) ----------
+     cfg: { V, L, d, n, dff (default 4d), pos, attnBias, ffnBias, ln, finalLN, tied } (booleans default true;
+     bias: sets both bias flags; layerNorm: sets both LayerNorm flags). Missing sizes default to GPT-2 small. */
+  function params(cfg) {
+    cfg = cfg || {};
+    var V = cfg.V !== undefined ? +cfg.V : 50257;
+    var L = cfg.L !== undefined ? +cfg.L : 1024;
+    var d = cfg.d !== undefined ? +cfg.d : 768;
+    var n = cfg.n !== undefined ? +cfg.n : 12;
+    var dff = (cfg.dff === undefined || cfg.dff === null || cfg.dff === "") ? 4 * d : +cfg.dff;
+    var pos = pick(cfg.pos, undefined, true);
+    var attnBias = pick(cfg.attnBias, cfg.bias, true);
+    var ffnBias = pick(cfg.ffnBias, cfg.bias, true);
+    var ln = pick(cfg.ln, cfg.layerNorm, true);
+    var finalLN = pick(cfg.finalLN, cfg.layerNorm, true);
+    var tied = pick(cfg.tied, undefined, true);
+    var r = { cfg: { V: V, L: L, d: d, n: n, dff: dff, pos: pos, attnBias: attnBias, ffnBias: ffnBias, ln: ln, finalLN: finalLN, tied: tied } };
+    r.tokEmb = V * d;
+    r.posEmb = pos ? L * d : 0;
+    r.embeddings = r.tokEmb + r.posEmb;
+    r.attnWeights = 4 * d * d;
+    r.attnBiases = attnBias ? 4 * d : 0;
+    r.attnPerBlock = r.attnWeights + r.attnBiases;
+    r.ffnWeights = 2 * d * dff;
+    r.ffnBiases = ffnBias ? dff + d : 0;
+    r.ffnPerBlock = r.ffnWeights + r.ffnBiases;
+    r.lnPerBlock = ln ? 4 * d : 0;
+    r.perBlock = r.attnPerBlock + r.ffnPerBlock + r.lnPerBlock;
+    r.blocks = n * r.perBlock;
+    r.attnAll = n * r.attnPerBlock;
+    r.ffnAll = n * r.ffnPerBlock;
+    r.lnAll = n * r.lnPerBlock;
+    r.finalLN = finalLN ? 2 * d : 0;
+    r.lmHead = tied ? 0 : V * d;
+    r.total = r.embeddings + r.blocks + r.finalLN + r.lmHead;
+    r.shortcut = (dff === 4 * d && attnBias && ffnBias && ln) ? 12 * d * d + 13 * d : null;
+    return r;
+  }
+
+  /* ---------- W3.tokens(cfg) ----------
+     cfg: { batch, accum, gpus, seqLen, steps, datasetTokens | datasetSequences } */
+  function tokens(cfg) {
+    cfg = cfg || {};
+    var b = cfg.batch !== undefined ? +cfg.batch : 8;
+    var g = cfg.accum !== undefined ? +cfg.accum : 1;
+    var gpus = cfg.gpus !== undefined ? +cfg.gpus : 1;
+    var L = cfg.seqLen !== undefined ? +cfg.seqLen : 1024;
+    var eff = b * g * gpus;
+    var r = { effectiveBatch: eff, tokensPerUpdate: eff * L };
+    if (cfg.steps !== undefined && cfg.steps !== null) r.tokensAfterSteps = r.tokensPerUpdate * cfg.steps;
+    if (cfg.datasetTokens !== undefined && cfg.datasetTokens !== null) {
+      r.datasetTokens = +cfg.datasetTokens;
+      r.updatesPerEpoch = r.datasetTokens / r.tokensPerUpdate;
+    } else if (cfg.datasetSequences !== undefined && cfg.datasetSequences !== null) {
+      r.datasetSequences = +cfg.datasetSequences;
+      r.datasetTokens = r.datasetSequences * L;
+      r.updatesPerEpoch = r.datasetSequences / eff;
+    }
+    if (r.updatesPerEpoch !== undefined) {
+      r.updatesFloor = Math.floor(r.updatesPerEpoch + 1e-9);
+      r.updatesCeil = Math.ceil(r.updatesPerEpoch - 1e-9);
+    }
+    return r;
+  }
+
+  window.W3 = { params: params, tokens: tokens };
+
+  /* ---------- causal-mask widget ---------- */
+  (function () {
+    var root = document.getElementById("mask-widget");
+    if (!root) return;
+    var TOK = ["<go>", "at", "the", "bell", "labs", "hamming", "shared", "an"];
+    var S = [];
+    var x = 42;
+    for (var i = 0; i < 8; i++) {
+      var row = [];
+      for (var j = 0; j < 8; j++) { x = (x * 16807) % 2147483647; row.push(Math.round((x / 2147483647 * 4 - 2) * 10) / 10); }
+      S.push(row);
+    }
+    var nIn = document.getElementById("mw-n"), nOut = document.getElementById("mw-nv"), bug = document.getElementById("mw-diag0");
+    var code = document.getElementById("mw-code"), tS = document.getElementById("mw-scores"), tW = document.getElementById("mw-weights");
+    var msg = document.getElementById("mw-msg"), cost = document.getElementById("mw-cost");
+
+    function sgn(v, dp) { var s = Math.abs(v).toFixed(dp); return (v < 0 ? "−" : "") + s; }
+
+    function render() {
+      var N = parseInt(nIn.value, 10) || 4;
+      var k = bug.checked ? 0 : 1;
+      nOut.textContent = N;
+      code.innerHTML = "mask = torch.triu(torch.full((" + N + ", " + N + "), float('-inf')), " +
+        (bug.checked ? '<span class="hl">diagonal=0</span>' : "diagonal=1") + ")\nweights = torch.softmax(scores + mask, dim=-1)";
+      var head = "<thead><tr><th></th>";
+      for (var j = 0; j < N; j++) head += "<th>" + j + "</th>";
+      var hs = head + "</tr></thead>", hw = head + '<th class="sum">Σ</th></tr></thead>';
+      var bs = "<tbody>", bw = "<tbody>";
+      var nanRows = 0;
+      for (var i = 0; i < N; i++) {
+        var lab = '<th scope="row">' + i + " " + esc(TOK[i]) + "</th>";
+        bs += "<tr>" + lab; bw += "<tr>" + lab;
+        var allowed = [], mx = -Infinity;
+        for (var j2 = 0; j2 < N; j2++) {
+          var ok = k === 1 ? j2 <= i : j2 < i;
+          allowed.push(ok);
+          if (ok) { mx = Math.max(mx, S[i][j2]); bs += "<td>" + sgn(S[i][j2], 1) + "</td>"; }
+          else bs += '<td class="inf">−∞</td>';
+        }
+        if (mx === -Infinity) {
+          nanRows++;
+          for (var a = 0; a < N; a++) bw += '<td class="nan">NaN</td>';
+          bw += '<td class="sum nan">NaN</td>';
+        } else {
+          var e = [], z = 0;
+          for (var b = 0; b < N; b++) { var v = allowed[b] ? Math.exp(S[i][b] - mx) : 0; e.push(v); z += v; }
+          var tot = 0;
+          for (var c = 0; c < N; c++) {
+            var w = e[c] / z; tot += w;
+            if (!allowed[c]) bw += '<td class="zero">0</td>';
+            else bw += '<td style="background:color-mix(in srgb, var(--accent) ' + Math.round(w * 45) + '%, var(--surface))">' + w.toFixed(2) + "</td>";
+          }
+          bw += '<td class="sum">' + tot.toFixed(2) + "</td>";
+        }
+        bs += "</tr>"; bw += "</tr>";
+      }
+      tS.innerHTML = hs + bs + "</tbody>";
+      tW.innerHTML = hw + bw + "</tbody>";
+      if (bug.checked) {
+        msg.innerHTML = "<strong>Bug.</strong> Row 0 (&lt;go&gt;) has no position left to read: every score is −∞, so softmax computes 0/0 = NaN, and the NaN spreads into everything computed from it. Every other token also loses itself and sees only earlier tokens. Fix: <code>diagonal=1</code>.";
+      } else {
+        msg.innerHTML = "Row i keeps the scores of positions 0…i; everything above the diagonal is −∞ and gets weight exactly 0, and each row still sums to 1. Row 0 can only read itself, so its weight is 1.00.";
+      }
+      cost.textContent = "N = " + N + ": the score matrix has N² = " + (N * N) + " entries per head per layer.\n" +
+        "N = 1,024 (GPT-2 context): 1,048,576 per head per layer; × 12 heads × 12 layers = 150,994,944 per sequence.\n" +
+        "Doubling N to 2,048: 4,194,304 per head per layer (4×). Attention cost is O(N²).";
+    }
+    nIn.addEventListener("input", render);
+    bug.addEventListener("change", render);
+    render();
+  })();
+
+  /* ---------- parameter widget ---------- */
+  (function () {
+    var root = document.getElementById("param-widget");
+    if (!root) return;
+    function $(id) { return document.getElementById(id); }
+    var inV = $("pw-V"), inL = $("pw-L"), inD = $("pw-d"), inN = $("pw-n"), inF = $("pw-dff"), ff4 = $("pw-ff4");
+    var cPos = $("pw-pos"), cAB = $("pw-ab"), cFB = $("pw-fb"), cLN = $("pw-ln"), cFLN = $("pw-fln"), cTied = $("pw-tied");
+    var focusEl = $("pw-focus"), noteEl = $("pw-note");
+    var focus = null;
+
+    var ALL = { pos: true, attnBias: true, ffnBias: true, ln: true, finalLN: true, tied: true };
+    function cfgWith(sizes, flags) { var o = {}, k; for (k in ALL) o[k] = ALL[k]; for (k in sizes) o[k] = sizes[k]; for (k in (flags || {})) o[k] = flags[k]; return o; }
+    var PRESETS = [
+      { label: "Course GPT-1 (p40–43)", cfg: cfgWith({ V: 40478, L: 512, d: 768, n: 12, dff: 3072 }, { attnBias: false, ln: false, finalLN: false }),
+        note: "The slides' convention: token + position embeddings, attention weights without biases, FFN with biases, no LayerNorm, nothing extra for W_v. Gives the slide's starred total, 116,461,056." },
+      { label: "GPT-2 small (HF gpt2)", cfg: cfgWith({ V: 50257, L: 1024, d: 768, n: 12, dff: 3072 }),
+        note: "Everything counted, as summing param.numel() does: 124,439,808, the notebook's 124.44M." },
+      { label: "GPT-1, all biases + LN", cfg: cfgWith({ V: 40478, L: 512, d: 768, n: 12, dff: 3072 }, { finalLN: false }),
+        note: "Beyond the course: Hugging Face's openai-gpt also has attention biases and two LayerNorms per block (no final LayerNorm): 116,534,784." },
+      { label: "Embeddings 32k · 2048 · 1024", cfg: cfgWith({ V: 32000, L: 2048, d: 1024, n: 0 }, { finalLN: false }), focus: "emb",
+        note: "2026T1-Q19 style. n = 0 blocks, so only embeddings are counted." },
+      { label: "Embeddings 65k · 4096 · 1536", cfg: cfgWith({ V: 65000, L: 4096, d: 1536, n: 0 }, { finalLN: false }), focus: "emb",
+        note: "2026T2-Q14 style. n = 0 blocks, so only embeddings are counted." },
+      { label: "Token embeddings only (gpt2-medium)", cfg: cfgWith({ V: 50257, L: 1024, d: 1024, n: 0 }, { pos: false, finalLN: false }), focus: "tok",
+        note: "2025T1-Q15 style: the question said \"embedding layer\" and the key used V·d only (with positions it would be 52,511,744)." },
+      { label: "Attention, d 1536, no biases", cfg: cfgWith({ V: 0, L: 0, d: 1536, n: 1, dff: 6144 }, { attnBias: false, ffnBias: false, ln: false, finalLN: false }), focus: "attn",
+        note: "2026T2-Q15 style. V and L set to 0 and n = 1, so the table shows a single block." },
+      { label: "FFN, d 768, d_ff 3072", cfg: cfgWith({ V: 0, L: 0, d: 768, n: 1, dff: 3072 }, { attnBias: false, ln: false, finalLN: false }), focus: "ffn",
+        note: "2025T2-Q11 style (GPT-1's FFN). V and L set to 0 and n = 1, so the table shows a single block." }
+    ];
+
+    var box = $("pw-presets");
+    PRESETS.forEach(function (p, idx) {
+      var btn = G.el("button", { type: "button" }, esc(p.label));
+      btn.addEventListener("click", function () { apply(idx); });
+      box.appendChild(btn);
+    });
+
+    function apply(idx) {
+      var p = PRESETS[idx], c = p.cfg;
+      var dff = c.dff !== undefined ? c.dff : 4 * c.d;
+      inV.value = c.V; inL.value = c.L; inD.value = c.d; inN.value = c.n; inF.value = dff;
+      ff4.checked = dff === 4 * c.d;
+      cPos.checked = c.pos; cAB.checked = c.attnBias; cFB.checked = c.ffnBias; cLN.checked = c.ln; cFLN.checked = c.finalLN; cTied.checked = c.tied;
+      focus = p.focus || null;
+      noteEl.textContent = p.note || "";
+      render();
+    }
+
+    function read() {
+      var d = toNum(inD.value);
+      if (ff4.checked && isFinite(d)) inF.value = 4 * d;
+      return { V: toNum(inV.value), L: toNum(inL.value), d: d, n: toNum(inN.value), dff: toNum(inF.value),
+        pos: cPos.checked, attnBias: cAB.checked, ffnBias: cFB.checked, ln: cLN.checked, finalLN: cFLN.checked, tied: cTied.checked };
+    }
+    function valid(c) {
+      return [c.V, c.L, c.d, c.n, c.dff].every(function (v) { return isFinite(v) && v >= 0 && Math.floor(v) === v; }) && c.d > 0;
+    }
+
+    function render() {
+      var c = read();
+      var table = $("pw-table");
+      if (!valid(c)) {
+        $("pw-total").textContent = "—"; $("pw-total-h").textContent = "enter whole numbers (d ≥ 1)";
+        table.innerHTML = ""; $("pw-bar").innerHTML = ""; $("pw-legend").innerHTML = ""; $("pw-short").textContent = ""; focusEl.hidden = true;
+        return;
+      }
+      var r = params(c), d = c.d, n = c.n, dff = c.dff;
+      var rows = [
+        { k: "tok", name: "Token embeddings", fx: f(c.V) + " · " + f(d), v: r.tokEmb },
+        { k: "pos", name: "Position embeddings", fx: c.pos ? f(c.L) + " · " + f(d) : "off", v: r.posEmb },
+        { k: "attn", name: "Attention, per block", fx: "4·" + f(d) + "²" + (c.attnBias ? " + 4·" + f(d) : ""), v: r.attnPerBlock },
+        { k: "ffn", name: "FFN, per block", fx: "2·" + f(d) + "·" + f(dff) + (c.ffnBias ? " + " + f(dff) + " + " + f(d) : ""), v: r.ffnPerBlock },
+        { k: "ln", name: "LayerNorms, per block", fx: c.ln ? "2 × 2·" + f(d) : "off", v: r.lnPerBlock },
+        { k: "block", name: "One block", fx: "sum of the three rows above", v: r.perBlock },
+        { k: "blocks", name: "All blocks", fx: f(n) + " × " + f(r.perBlock), v: r.blocks },
+        { k: "fln", name: "Final LayerNorm", fx: c.finalLN ? "2·" + f(d) : "off", v: r.finalLN },
+        { k: "head", name: "LM head W_v", fx: c.tied ? "tied: shares the token embedding" : f(c.V) + " · " + f(d) + " (untied)", v: r.lmHead }
+      ];
+      var hlKey = focus === "emb" ? null : focus;
+      var html = "<thead><tr><th>Component</th><th>Formula</th><th class=\"r\">Parameters</th></tr></thead><tbody>";
+      rows.forEach(function (row) {
+        var cls = (row.k === hlKey || (focus === "emb" && (row.k === "tok" || row.k === "pos"))) ? ' class="hl"' : "";
+        html += "<tr" + cls + "><td>" + row.name + '</td><td class="mono">' + row.fx + '</td><td class="r">' + f(row.v) + "</td></tr>";
+      });
+      html += '<tr class="tot"><td>Total</td><td class="mono">embeddings + blocks + final LN + head</td><td class="r">' + f(r.total) + "</td></tr></tbody>";
+      table.innerHTML = html;
+      $("pw-total").textContent = f(r.total);
+      $("pw-total-h").textContent = "≈ " + G.human(r.total, 2) + " parameters";
+
+      var segs = [
+        { cls: "seg-emb", name: "Embeddings" + (c.tied ? "" : " + LM head"), v: r.embeddings + r.lmHead },
+        { cls: "seg-attn", name: "Attention", v: r.attnAll },
+        { cls: "seg-ffn", name: "FFN", v: r.ffnAll },
+        { cls: "seg-other", name: "LayerNorms", v: r.lnAll + r.finalLN }
+      ];
+      var bar = "", leg = "";
+      segs.forEach(function (s) {
+        var pct = r.total > 0 ? 100 * s.v / r.total : 0;
+        if (pct > 0) bar += '<span class="' + s.cls + '" style="width:' + pct.toFixed(3) + '%"></span>';
+        leg += '<span><i class="' + s.cls + '"></i>' + s.name + " " + (pct > 0 && pct < 0.1 ? "&lt;0.1" : pct.toFixed(1)) + "%</span>";
+      });
+      $("pw-bar").innerHTML = bar;
+      $("pw-legend").innerHTML = leg;
+
+      if (focus) {
+        var fv = focus === "emb" ? r.embeddings : focus === "tok" ? r.tokEmb : focus === "attn" ? r.attnPerBlock : r.ffnPerBlock;
+        var fname = focus === "emb" ? "token + position embeddings" : focus === "tok" ? "token embeddings only" : focus === "attn" ? "attention projections, one block" : "FFN, one block";
+        focusEl.hidden = false;
+        focusEl.textContent = "Asked: " + fname + " = " + f(fv) + " ≈ " + G.fmt(fv / 1e6, 2) + " million";
+      } else focusEl.hidden = true;
+
+      var lines = [];
+      if (r.shortcut !== null) lines.push("Shortcut: one block = 12d² + 13d = 12·" + f(d) + "² + 13·" + f(d) + " = " + f(r.shortcut));
+      else lines.push("Shortcut 12d² + 13d applies only with d_ff = 4d, all biases and both LayerNorms.");
+      if (dff === 4 * d) lines.push("Weights only (no biases, no LayerNorm): one block = 12d² = " + f(12 * d * d));
+      lines.push("Totals in millions: embeddings " + G.fmt(r.embeddings / 1e6, 2) + " · attention " + G.fmt(r.attnAll / 1e6, 2) + " · FFN " + G.fmt(r.ffnAll / 1e6, 2));
+      $("pw-short").textContent = lines.join("\n");
+    }
+
+    function userEdit() { focus = null; noteEl.textContent = "Custom config."; render(); }
+    [inV, inL, inD, inN].forEach(function (el) { el.addEventListener("input", userEdit); });
+    inF.addEventListener("input", function () { ff4.checked = toNum(inF.value) === 4 * toNum(inD.value); userEdit(); });
+    [ff4, cPos, cAB, cFB, cLN, cFLN, cTied].forEach(function (el) { el.addEventListener("change", userEdit); });
+    apply(1);
+  })();
+
+  /* ---------- tokens widget ---------- */
+  (function () {
+    var root = document.getElementById("tok-widget");
+    if (!root) return;
+    function $(id) { return document.getElementById(id); }
+    var inB = $("tw-b"), inG = $("tw-g"), inN = $("tw-n"), inL = $("tw-L"), inS = $("tw-s"), inD = $("tw-data"), inU = $("tw-unit");
+    var noteEl = $("tw-note");
+    var PRESETS = [
+      { label: "2024T3 Q13–14", v: [16, 2, 1, 2048, 1000, "1e10", "tokens"],
+        note: "GPT-2 with context 2048, per-device batch 16, accumulation 2, one device, 10 billion tokens. Q13: tokens after 1,000 steps in millions (65.54). Q14: updates per epoch in thousands, rounded down (152)." },
+      { label: "2026T2 Q18", v: [8, 4, 1, 4096, 10000, "", "tokens"],
+        note: "Batch 8, context 4096, accumulation 4, 10,000 updates: 1,310,720,000 tokens = 1310.7 million." },
+      { label: "Course notebook, 1 GPU", v: [8, 1, 1, 1024, 1000, "1047731", "seqs"],
+        note: "The printed TrainingArguments: 8 per device, no accumulation. save_steps=1000 → 8,192,000 tokens (\"8 million\", cell 70). The train split has 1,047,731 chunks of 1,024 tokens." },
+      { label: "Course checkpoints (effective 128)", v: [8, 1, 16, 1024, 1000, "1047731", "seqs"],
+        note: "The checkpoint comments assume an effective batch of 128 (shown here as 8 × 16 GPUs; the notebook states only the product). 1,000 steps → 131M tokens; one epoch ≈ 8,185 updates (last checkpoint: checkpoint-8185)." }
+    ];
+    var box = $("tw-presets");
+    PRESETS.forEach(function (p, idx) {
+      var btn = G.el("button", { type: "button" }, esc(p.label));
+      btn.addEventListener("click", function () { apply(idx); });
+      box.appendChild(btn);
+    });
+    function apply(idx) {
+      var p = PRESETS[idx];
+      inB.value = p.v[0]; inG.value = p.v[1]; inN.value = p.v[2]; inL.value = p.v[3]; inS.value = p.v[4]; inD.value = p.v[5]; inU.value = p.v[6];
+      noteEl.textContent = p.note;
+      render();
+    }
+    function pad(s, w) { s = String(s); while (s.length < w) s += " "; return s; }
+    function render() {
+      var b = toNum(inB.value), g = toNum(inG.value), n = toNum(inN.value), L = toNum(inL.value), S = toNum(inS.value), D = toNum(inD.value);
+      var out = $("tw-out");
+      if (![b, g, n, L].every(function (v) { return isFinite(v) && v > 0; })) {
+        $("tw-big").textContent = "—"; $("tw-big-h").textContent = "batch, accumulation, GPUs and L must be positive"; out.textContent = ""; return;
+      }
+      var cfg = { batch: b, accum: g, gpus: n, seqLen: L };
+      if (isFinite(S) && S >= 0) cfg.steps = S;
+      var hasD = isFinite(D) && D > 0;
+      if (hasD) { if (inU.value === "tokens") cfg.datasetTokens = D; else cfg.datasetSequences = D; }
+      var r = tokens(cfg);
+      var lines = [];
+      lines.push(pad("effective batch", 22) + "= " + f(b) + " × " + f(g) + " × " + f(n) + " = " + f(r.effectiveBatch) + " sequences per update");
+      lines.push(pad("tokens per update", 22) + "= " + f(r.effectiveBatch) + " × " + f(L) + " = " + f(r.tokensPerUpdate));
+      if (r.tokensAfterSteps !== undefined) {
+        lines.push(pad("tokens after " + f(S), 22) + "= " + f(r.tokensPerUpdate) + " × " + f(S) + " = " + f(r.tokensAfterSteps) + " (" + G.fmt(r.tokensAfterSteps / 1e6, 2) + " million)");
+        $("tw-big").textContent = G.fmt(r.tokensAfterSteps / 1e6, 2) + "M";
+        $("tw-big-h").textContent = "tokens after " + f(S) + " updates";
+      } else {
+        $("tw-big").textContent = f(r.tokensPerUpdate);
+        $("tw-big-h").textContent = "tokens per update";
+      }
+      if (r.updatesPerEpoch !== undefined) {
+        if (inU.value === "tokens") lines.push(pad("updates per epoch", 22) + "= " + f(D) + " ÷ " + f(r.tokensPerUpdate) + " = " + G.fmt(r.updatesPerEpoch, 2));
+        else {
+          lines.push(pad("dataset tokens", 22) + "= " + f(D) + " × " + f(L) + " = " + f(r.datasetTokens));
+          lines.push(pad("updates per epoch", 22) + "= " + f(D) + " ÷ " + f(r.effectiveBatch) + " = " + G.fmt(r.updatesPerEpoch, 2));
+        }
+        lines.push(pad("", 22) + "  round down " + f(r.updatesFloor) + " (" + G.fmt(Math.floor(r.updatesPerEpoch / 1000), 0) + " thousand) · round up " + f(r.updatesCeil));
+      }
+      out.textContent = lines.join("\n");
+    }
+    [inB, inG, inN, inL, inS, inD].forEach(function (el) { el.addEventListener("input", function () { noteEl.textContent = "Custom settings."; render(); }); });
+    inU.addEventListener("change", function () { noteEl.textContent = "Custom settings."; render(); });
+    apply(0);
+  })();
+})();
+</script>
+</body>
+</html>

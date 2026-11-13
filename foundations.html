@@ -1,0 +1,1136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Deep Learning Foundations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="guide.css">
+<style>
+  .bars { display: flex; flex-direction: column; gap: 0.35rem; }
+  .bar-row { display: grid; grid-template-columns: 6.5rem 1fr 4.2rem; gap: 0.6rem; align-items: center; font-size: 0.9rem; }
+  .bar-row .lbl { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .bar-row .track { height: 14px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+  .bar-row .fill { height: 100%; background: var(--s1); border-radius: 0 4px 4px 0; transition: width .2s; }
+  .bar-row.correct .fill { background: var(--accent); }
+  .bar-row .val { font-family: var(--font-mono); text-align: right; font-variant-numeric: tabular-nums; }
+  .logit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.6rem 1rem; }
+  .logit-grid label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.8rem; color: var(--fg-2); }
+  .logit-grid input[type="range"] { width: 100%; }
+  .heat { border-collapse: separate; border-spacing: 3px; font-family: var(--font-mono); font-size: 0.82rem; }
+  .heat th { font-weight: 500; color: var(--fg-2); padding: 0.2rem 0.4rem; font-size: 0.78rem; }
+  .heat th.row { text-align: right; }
+  .heat td { width: 4.2rem; height: 2.3rem; text-align: center; border-radius: 5px; position: relative; }
+  .heat td .bg { position: absolute; inset: 0; border-radius: 5px; background: var(--accent); }
+  .heat td .bg.masked { background: var(--surface-2); }
+  .heat td span { position: relative; }
+  .heat td.dark-text span { color: var(--fg); }
+  .heat td.light-text span { color: var(--accent-ink); }
+  .heat td.sel { outline: 2px solid var(--fg); outline-offset: -1px; }
+  .gd-table { font-family: var(--font-mono); font-size: 0.82rem; }
+  .lin-tbl input[type="number"] { width: 4.6rem; padding: 0.25rem 0.35rem; }
+  .lin-tbl th { white-space: nowrap; vertical-align: middle; }
+  .lin-tbl td { vertical-align: middle; }
+  .lin-tbl td.on { background: var(--accent-soft); font-weight: 600; }
+</style>
+</head>
+<body data-page="foundations">
+<main>
+  <header class="page-head">
+    <p class="eyebrow">Block 0 · 60 min · Week 1 recap + the basics you need</p>
+    <h1>Deep learning from zero, just enough for Quiz 1</h1>
+    <p class="lede">Every Quiz 1 calculation (parameters, GPU memory, tokens per step) is built from the handful of ideas on this page. Learn them once here and weeks 2–4 become arithmetic.</p>
+    <div class="chips">
+      <span class="chip acc">Read first</span>
+      <span class="chip">lecture-1 p2–17</span>
+      <span class="chip">12 short topics · 10 check questions</span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="On this page">
+    <h2>On this page</h2>
+    <ol>
+      <li><a href="#pipeline">The NLP experimental setup</a></li>
+      <li><a href="#linear">A neuron and a Linear layer</a></li>
+      <li><a href="#mlp">MLPs and counting parameters</a></li>
+      <li><a href="#softmax">Softmax and cross-entropy</a></li>
+      <li><a href="#gd">Gradient descent and the learning rate</a></li>
+      <li><a href="#adam">Optimizers: SGD and Adam</a></li>
+      <li><a href="#formats">Number formats and bytes</a></li>
+      <li><a href="#embeddings">Embeddings: ids to vectors</a></li>
+      <li><a href="#archs">MLP, CNN, RNN, Transformer for text</a></li>
+      <li><a href="#attention">Self-attention</a></li>
+      <li><a href="#transformer">The transformer block</a></li>
+      <li><a href="#splits">Train, validation, test and overfitting</a></li>
+      <li><a href="#practice">Practice</a></li>
+    </ol>
+  </nav>
+
+  <!-- 0.1 ------------------------------------------------------------------ -->
+  <section class="topic" id="pipeline">
+    <h2><span class="num">0.1</span>The NLP experimental setup</h2>
+    <p><span class="k">Intuition</span>A model never sees text. Text is split into tokens, tokens become numbers, the model turns numbers into new numbers, and those are decoded back into text or a label. Weeks 1–4 of this course walk through that pipeline one stage at a time, with a Hugging Face library for each stage.</p>
+    <figure class="fig wide">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 790 175" role="img" aria-label="Pipeline: dataset, tokenizer learns the vocabulary, encode text, initialize model, train, decode predictions, evaluate. Each stage maps to a Hugging Face library and a course week.">
+          <defs><marker id="fa1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="f-fg"/></marker></defs>
+          <g>
+            <rect x="10" y="30" width="96" height="52" rx="8" class="f-soft st-acc" stroke-width="1.5"/>
+            <text x="58" y="61" text-anchor="middle" class="b">Dataset</text>
+            <rect x="122" y="30" width="96" height="52" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+            <text x="170" y="53" text-anchor="middle" class="b">Tokenizer</text>
+            <text x="170" y="70" text-anchor="middle" class="sm muted">learn vocab</text>
+            <rect x="234" y="30" width="96" height="52" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+            <text x="282" y="53" text-anchor="middle" class="b">Encode</text>
+            <text x="282" y="70" text-anchor="middle" class="sm muted">text → ids</text>
+            <rect x="346" y="30" width="96" height="52" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+            <text x="394" y="53" text-anchor="middle" class="b">Initialize</text>
+            <text x="394" y="70" text-anchor="middle" class="sm muted">model</text>
+            <rect x="458" y="30" width="96" height="52" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+            <text x="506" y="61" text-anchor="middle" class="b">Train</text>
+            <rect x="570" y="30" width="96" height="52" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+            <text x="618" y="53" text-anchor="middle" class="b">Decode</text>
+            <text x="618" y="70" text-anchor="middle" class="sm muted">ids → text</text>
+            <rect x="682" y="30" width="96" height="52" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+            <text x="730" y="61" text-anchor="middle" class="b">Evaluate</text>
+          </g>
+          <g class="st-fg" stroke-width="1.4" fill="none">
+            <line x1="106" y1="56" x2="120" y2="56" marker-end="url(#fa1)"/>
+            <line x1="218" y1="56" x2="232" y2="56" marker-end="url(#fa1)"/>
+            <line x1="330" y1="56" x2="344" y2="56" marker-end="url(#fa1)"/>
+            <line x1="442" y1="56" x2="456" y2="56" marker-end="url(#fa1)"/>
+            <line x1="554" y1="56" x2="568" y2="56" marker-end="url(#fa1)"/>
+            <line x1="666" y1="56" x2="680" y2="56" marker-end="url(#fa1)"/>
+          </g>
+          <g class="mono">
+            <text x="58" y="106" text-anchor="middle" class="sm mono">datasets</text>
+            <text x="226" y="106" text-anchor="middle" class="sm mono">tokenizers</text>
+            <text x="450" y="106" text-anchor="middle" class="sm mono">transformers (Trainer)</text>
+            <text x="618" y="106" text-anchor="middle" class="sm mono">tokenizer.decode()</text>
+            <text x="730" y="106" text-anchor="middle" class="sm mono">evaluate</text>
+          </g>
+          <g class="st-muted" stroke-width="1" fill="none">
+            <line x1="132" y1="118" x2="320" y2="118"/>
+            <line x1="356" y1="118" x2="544" y2="118"/>
+          </g>
+          <rect x="22" y="128" width="72" height="24" rx="12" class="f-hl"/>
+          <text x="58" y="145" text-anchor="middle" class="sm b" style="fill:var(--hl-ink)">Week 1</text>
+          <rect x="190" y="128" width="72" height="24" rx="12" class="f-hl"/>
+          <text x="226" y="145" text-anchor="middle" class="sm b" style="fill:var(--hl-ink)">Week 2</text>
+          <rect x="400" y="128" width="100" height="24" rx="12" class="f-hl"/>
+          <text x="450" y="145" text-anchor="middle" class="sm b" style="fill:var(--hl-ink)">Weeks 3 and 4</text>
+          <text x="10" y="18" class="sm muted">Experimental setup (lecture-1 p14–17)</text>
+        </svg>
+      </div>
+      <figcaption>Each stage of the setup and the Hugging Face library that does it. The quiz covers Week 1 (datasets), Week 2 (tokenizers) and Weeks 3–4 (models, training and adaptation with transformers and peft).</figcaption>
+    </figure>
+    <p><span class="k">The course story</span>Old NLP trained one model per task on labelled data (task-specific supervised training). Modern NLP <strong>pre-trains</strong> one big model on raw text with a language-modelling objective, then <strong>fine-tunes</strong> or <strong>instruction-tunes</strong> it, and finally just <strong>prompts</strong> it for many tasks (lecture-1 p23–24). Weeks 3 and 4 are about that shift.</p>
+    <p class="src">lecture-1 p4, p14–19, p23–27</p>
+  </section>
+
+  <!-- 0.2 ------------------------------------------------------------------ -->
+  <section class="topic" id="linear">
+    <h2><span class="num">0.2</span>A neuron and a Linear layer</h2>
+    <p><span class="k">Intuition</span>A neuron multiplies each input by a weight, adds them up, adds a bias, and passes the result through a simple non-linear function. A <em>layer</em> is many neurons reading the same inputs. Everything the model "knows" is stored in these weights and biases, the <strong>parameters</strong>.</p>
+    <div class="formula">
+      <span class="eq" data-tex="\text{one neuron:}\quad y = \sigma(w_1x_1 + w_2x_2 + \dots + w_nx_n + b) = \sigma(\mathbf{w}\cdot\mathbf{x} + b)">one neuron:   y = σ(w₁x₁ + w₂x₂ + … + wₙxₙ + b) = σ(w·x + b)</span>
+      <span class="eq" data-tex="\text{a layer:}\quad \mathbf{y} = \sigma(W\mathbf{x} + \mathbf{b}),\qquad W \in \mathbb{R}^{\text{out}\times\text{in}},\ \ \mathbf{b} \in \mathbb{R}^{\text{out}}">a layer:      y = σ(W x + b)      W is (out × in), b has out entries</span>
+      <span class="eq" data-tex="\text{ReLU:}\quad \sigma(z) = \max(0,\, z)">ReLU:         σ(z) = max(0, z)</span>
+    </div>
+    <h3>From one neuron to a layer, step by step</h3>
+    <p><span class="k">Step 1</span>One neuron with 3 inputs owns 3 weights and 1 bias. It computes one number: z = w₁x₁ + w₂x₂ + w₃x₃ + b.</p>
+    <p><span class="k">Step 2</span>A layer with 2 neurons reads the <em>same</em> 3 inputs, but each neuron has its <em>own</em> 3 weights and its own bias. Write each neuron's weights as one <strong>row</strong>. Two neurons give two rows, so the weights form a table with 2 rows and 3 columns. That table is the matrix W.</p>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \underbrace{\begin{pmatrix} z_1\\ z_2 \end{pmatrix}}_{\text{out}=2} &amp;= \underbrace{\begin{pmatrix} W_{11} &amp; W_{12} &amp; W_{13}\\ W_{21} &amp; W_{22} &amp; W_{23} \end{pmatrix}}_{W:\ \text{out}\times\text{in} = 2\times 3} \underbrace{\begin{pmatrix} x_1\\ x_2\\ x_3 \end{pmatrix}}_{\text{in}=3} + \underbrace{\begin{pmatrix} b_1\\ b_2 \end{pmatrix}}_{\mathbf{b}}\\[4pt] &amp;= \begin{pmatrix} W_{11}x_1 + W_{12}x_2 + W_{13}x_3 + b_1\\ W_{21}x_1 + W_{22}x_2 + W_{23}x_3 + b_2 \end{pmatrix} \begin{matrix} \leftarrow \text{neuron 1}\\ \leftarrow \text{neuron 2} \end{matrix} \end{aligned}">z = W x + b, with rows: z₁ = W₁₁x₁ + W₁₂x₂ + W₁₃x₃ + b₁ and z₂ = W₂₁x₁ + W₂₂x₂ + W₂₃x₃ + b₂</span>
+      <span class="why">Row j of W times the input column, plus bⱼ, is exactly neuron j's sum from step 1. "W x" just does all the neurons at once.</span>
+    </div>
+    <p><span class="k">Step 3</span>Apply σ to each entry separately: y₁ = σ(z₁), y₂ = σ(z₂).</p>
+    <p><span class="k">Reading the notation</span><code>W ∈ ℝ<sup>out×in</sup></code> means "W is a table of real numbers with <em>out</em> rows (one per output neuron) and <em>in</em> columns (one per input)". <code>b ∈ ℝ<sup>out</sup></code> means "b is a list of <em>out</em> numbers, one bias per neuron". The shapes must fit: (out × in) times (in × 1) gives (out × 1). The inner sizes must match, and the result has one number per neuron.</p>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \mathbf{z} &amp;= \begin{pmatrix} 0.5 &amp; 1 &amp; -1\\ -1 &amp; 0.5 &amp; 2 \end{pmatrix} \begin{pmatrix} 2\\ 1\\ 3 \end{pmatrix} + \begin{pmatrix} 0.5\\ 1 \end{pmatrix}\\[4pt] &amp;= \begin{pmatrix} 0.5\cdot 2 + 1\cdot 1 + (-1)\cdot 3 + 0.5\\ (-1)\cdot 2 + 0.5\cdot 1 + 2\cdot 3 + 1 \end{pmatrix}\\[4pt] &amp;= \begin{pmatrix} -0.5\\ 5.5 \end{pmatrix}\\[4pt] \mathbf{y} &amp;= \operatorname{ReLU}(\mathbf{z}) = \begin{pmatrix} 0\\ 5.5 \end{pmatrix} \end{aligned}">Worked: W = [[0.5, 1, −1], [−1, 0.5, 2]], x = (2, 1, 3), b = (0.5, 1) → z = (−0.5, 5.5) → ReLU → y = (0, 5.5)</span>
+      <span class="why">Worked example. Neuron 1's sum is −0.5, so ReLU switches it off (0). Neuron 2's sum is 5.5, so it passes through. Parameters: 2 × 3 = 6 weights + 2 biases = 8, the same count as the figure below.</span>
+    </div>
+    <div class="widget" id="lin-widget">
+      <h3>Linear layer calculator: 3 inputs → 2 neurons</h3>
+      <p class="hint">Each row is one neuron: its 3 weights (a row of W) and its bias. Change any number and follow the working underneath.</p>
+      <div class="tbl-wrap">
+        <table class="tbl lin-tbl">
+          <thead>
+            <tr><th></th><th>x₁ = <input type="number" id="lin-x1" value="2" step="any" aria-label="input x1"></th><th>x₂ = <input type="number" id="lin-x2" value="1" step="any" aria-label="input x2"></th><th>x₃ = <input type="number" id="lin-x3" value="3" step="any" aria-label="input x3"></th><th>bias b</th><th class="r">z (sum)</th><th class="r">y = σ(z)</th></tr>
+          </thead>
+          <tbody>
+            <tr><th>neuron 1 <span class="muted">(row 1 of W)</span></th><td><input type="number" id="lin-w11" value="0.5" step="any" aria-label="W11"></td><td><input type="number" id="lin-w12" value="1" step="any" aria-label="W12"></td><td><input type="number" id="lin-w13" value="-1" step="any" aria-label="W13"></td><td><input type="number" id="lin-b1" value="0.5" step="any" aria-label="b1"></td><td class="r mono" id="lin-z1"></td><td class="r mono" id="lin-y1"></td></tr>
+            <tr><th>neuron 2 <span class="muted">(row 2 of W)</span></th><td><input type="number" id="lin-w21" value="-1" step="any" aria-label="W21"></td><td><input type="number" id="lin-w22" value="0.5" step="any" aria-label="W22"></td><td><input type="number" id="lin-w23" value="2" step="any" aria-label="W23"></td><td><input type="number" id="lin-b2" value="1" step="any" aria-label="b2"></td><td class="r mono" id="lin-z2"></td><td class="r mono" id="lin-y2"></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="controls">
+        <label for="lin-act">Activation σ
+          <select id="lin-act"><option value="relu" selected>ReLU</option><option value="sigmoid">sigmoid</option><option value="tanh">tanh</option><option value="none">none (identity)</option></select>
+        </label>
+      </div>
+      <div class="readout" id="lin-work"></div>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>In PyTorch, <code>nn.Linear(in_features=3, out_features=2)</code> stores <code>weight</code> with shape <strong>(2, 3) = (out, in)</strong> and <code>bias</code> with shape (2,). It has 2·3 + 2 = 8 parameters. The order in the call (in, out) is the reverse of the order in the weight's shape (out, in).</p></div>
+    <p><span class="k">What is σ?</span>The non-linear function (the <strong>activation function</strong>) is applied to <em>each neuron's number on its own</em>. Without it, two Linear layers in a row collapse into one: W₂(W₁x) = (W₂W₁)x, so a deep network could only draw straight-line boundaries. The common choices:</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 560 250" role="img" aria-label="ReLU is zero for negative inputs and equals z for positive inputs. Sigmoid squashes any input into the range 0 to 1. Tanh squashes any input into the range minus 1 to 1.">
+          <g class="st-line" stroke-width="1">
+            <line x1="50" y1="20" x2="530" y2="20"/><line x1="50" y1="70" x2="530" y2="70"/><line x1="50" y1="120" x2="530" y2="120"/><line x1="50" y1="220" x2="530" y2="220"/>
+            <line x1="130" y1="15" x2="130" y2="225"/><line x1="210" y1="15" x2="210" y2="225"/><line x1="370" y1="15" x2="370" y2="225"/><line x1="450" y1="15" x2="450" y2="225"/>
+          </g>
+          <g class="st-muted" stroke-width="1.2">
+            <line x1="50" y1="170" x2="530" y2="170"/>
+            <line x1="290" y1="15" x2="290" y2="225"/>
+          </g>
+          <g>
+            <text x="42" y="24" text-anchor="end" class="sm muted">3</text>
+            <text x="42" y="74" text-anchor="end" class="sm muted">2</text>
+            <text x="42" y="124" text-anchor="end" class="sm muted">1</text>
+            <text x="42" y="174" text-anchor="end" class="sm muted">0</text>
+            <text x="42" y="224" text-anchor="end" class="sm muted">−1</text>
+            <text x="50" y="242" text-anchor="middle" class="sm muted">−3</text>
+            <text x="130" y="242" text-anchor="middle" class="sm muted">−2</text>
+            <text x="210" y="242" text-anchor="middle" class="sm muted">−1</text>
+            <text x="290" y="242" text-anchor="middle" class="sm muted">0</text>
+            <text x="370" y="242" text-anchor="middle" class="sm muted">1</text>
+            <text x="450" y="242" text-anchor="middle" class="sm muted">2</text>
+            <text x="530" y="242" text-anchor="middle" class="sm muted">z = 3</text>
+          </g>
+          <polyline points="50,170 290,170 530,20" style="fill:none;stroke:var(--s1);stroke-width:2.5"/>
+          <polyline points="50.0,167.6 66.0,167.1 82.0,166.5 98.0,165.8 114.0,165.0 130.0,164.0 146.0,162.9 162.0,161.6 178.0,160.1 194.0,158.4 210.0,156.6 226.0,154.5 242.0,152.3 258.0,149.9 274.0,147.5 290.0,145.0 306.0,142.5 322.0,140.1 338.0,137.7 354.0,135.5 370.0,133.4 386.0,131.6 402.0,129.9 418.0,128.4 434.0,127.1 450.0,126.0 466.0,125.0 482.0,124.2 498.0,123.5 514.0,122.9 530.0,122.4" style="fill:none;stroke:var(--s2);stroke-width:2.5"/>
+          <polyline points="50.0,219.8 66.0,219.6 82.0,219.5 98.0,219.2 114.0,218.8 130.0,218.2 146.0,217.3 162.0,216.1 178.0,214.3 194.0,211.7 210.0,208.1 226.0,203.2 242.0,196.9 258.0,189.0 274.0,179.9 290.0,170.0 306.0,160.1 322.0,151.0 338.0,143.1 354.0,136.8 370.0,131.9 386.0,128.3 402.0,125.7 418.0,123.9 434.0,122.7 450.0,121.8 466.0,121.2 482.0,120.8 498.0,120.5 514.0,120.4 530.0,120.2" style="fill:none;stroke:var(--s3);stroke-width:2.5"/>
+          <text x="404" y="60" class="sm b">ReLU</text>
+          <text x="440" y="146" class="sm b">sigmoid (→ 1)</text>
+          <text x="440" y="110" class="sm b">tanh (→ 1)</text>
+          <text x="60" y="160" class="sm b">sigmoid (→ 0)</text>
+          <text x="60" y="210" class="sm b">tanh (→ −1)</text>
+        </svg>
+      </div>
+      <figcaption>Three activation functions on the same axes. ReLU passes positives and zeroes negatives; sigmoid squashes into (0, 1); tanh squashes into (−1, 1).</figcaption>
+    </figure>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Function</th><th>Formula</th><th class="r">z = −2</th><th class="r">z = 0</th><th class="r">z = 2</th><th>Where you meet it</th></tr></thead>
+        <tbody>
+          <tr><td><strong>ReLU</strong></td><td class="mono">max(0, z)</td><td class="r">0</td><td class="r">0</td><td class="r">2</td><td>The course's MLP and CNN (lecture-1 p9–10)</td></tr>
+          <tr><td><strong>Sigmoid</strong></td><td class="mono">1 / (1 + e⁻ᶻ)</td><td class="r">0.119</td><td class="r">0.5</td><td class="r">0.881</td><td>Gates in LSTMs; a yes/no probability</td></tr>
+          <tr><td><strong>Tanh</strong></td><td class="mono">(eᶻ − e⁻ᶻ)/(eᶻ + e⁻ᶻ)</td><td class="r">−0.964</td><td class="r">0</td><td class="r">0.964</td><td>Classic RNN state update</td></tr>
+          <tr><td><strong>GELU</strong> <span class="beyond">Beyond the course</span></td><td class="mono">z · Φ(z)</td><td class="r">−0.046</td><td class="r">0</td><td class="r">1.954</td><td>A smooth ReLU, used inside the FFN of GPT-2 and BERT</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout note"><span class="title">Is softmax one of these?</span><p>Not quite. An activation works on <strong>one number at a time</strong>. Softmax works on a <strong>whole vector at once</strong> and turns scores into probabilities that add up to 1 (topic 0.4). You meet it at the model's output (next-token probabilities) and inside attention, not after every neuron. Worked: ReLU on (2, −1, 0.5) gives (2, 0, 0.5); softmax on (2, −1, 0.5) gives (0.786, 0.039, 0.175). None of them, softmax included, has learnable parameters.</p></div>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 560 230" role="img" aria-label="A Linear layer from 3 inputs to 2 outputs has 6 weights, one per connection, plus 2 biases, one per output, so 8 parameters.">
+          <g class="st-muted" stroke-width="1.2">
+            <line x1="92" y1="50" x2="388" y2="80"/>
+            <line x1="92" y1="50" x2="388" y2="160"/>
+            <line x1="92" y1="120" x2="388" y2="80"/>
+            <line x1="92" y1="120" x2="388" y2="160"/>
+            <line x1="92" y1="190" x2="388" y2="80"/>
+            <line x1="92" y1="190" x2="388" y2="160"/>
+          </g>
+          <circle cx="70" cy="50" r="22" class="f-surf st-fg" stroke-width="1.4"/>
+          <circle cx="70" cy="120" r="22" class="f-surf st-fg" stroke-width="1.4"/>
+          <circle cx="70" cy="190" r="22" class="f-surf st-fg" stroke-width="1.4"/>
+          <text x="70" y="55" text-anchor="middle" class="mono">x₁</text>
+          <text x="70" y="125" text-anchor="middle" class="mono">x₂</text>
+          <text x="70" y="195" text-anchor="middle" class="mono">x₃</text>
+          <circle cx="410" cy="80" r="24" class="f-soft st-acc" stroke-width="1.6"/>
+          <circle cx="410" cy="160" r="24" class="f-soft st-acc" stroke-width="1.6"/>
+          <text x="410" y="85" text-anchor="middle" class="mono">y₁</text>
+          <text x="410" y="165" text-anchor="middle" class="mono">y₂</text>
+          <text x="410" y="44" text-anchor="middle" class="sm">+ b₁</text>
+          <text x="410" y="204" text-anchor="middle" class="sm">+ b₂</text>
+          <text x="236" y="40" text-anchor="middle" class="sm muted">6 connections = 6 weights</text>
+          <text x="455" y="110" class="sm b">W: 2 × 3</text>
+          <text x="455" y="128" class="sm">6 weights</text>
+          <text x="455" y="146" class="sm">+ 2 biases</text>
+          <text x="455" y="164" class="sm b">= 8 params</text>
+          <text x="70" y="224" text-anchor="middle" class="sm muted">in = 3</text>
+          <text x="410" y="224" text-anchor="middle" class="sm muted">out = 2</text>
+        </svg>
+      </div>
+      <figcaption><code>nn.Linear(3, 2)</code>: one weight per arrow (in × out = 6) plus one bias per output (2). This one rule counts almost every parameter in a transformer.</figcaption>
+    </figure>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{params}\big(\texttt{nn.Linear(in, out)}\big) &amp;= \text{in}\cdot\text{out} + \text{out} &amp;&amp; (\texttt{bias=True})\\ &amp;= \text{in}\cdot\text{out} &amp;&amp; (\texttt{bias=False}) \end{aligned}">params(nn.Linear(in, out)) = in·out + out      (bias=True)</span>
+      <span class="eq" data-tex="">                            = in·out           (bias=False)</span>
+      <span class="why">Worked: nn.Linear(768, 3072) = 768·3072 + 3072 = 2,359,296 + 3,072 = 2,362,368 parameters (this is the first half of GPT-2's feed-forward layer).</span>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Every parameter question (embeddings T1, attention T2, FFN T3, LoRA) is this rule applied to a few matrices. Read whether the question includes biases.</p></div>
+    <p class="src">lecture-1 p5, p9; lecture-3 p39–43</p>
+  </section>
+
+  <!-- 0.3 ------------------------------------------------------------------ -->
+  <section class="topic" id="mlp">
+    <h2><span class="num">0.3</span>MLPs, PyTorch modules and counting parameters</h2>
+    <p><span class="k">Definition</span>A multi-layer perceptron (MLP) is a stack of Linear layers with non-linear activations between them; it is feed-forward and fully connected. Parameters are learned with <strong>backpropagation</strong>: the chain rule gives the gradient of the loss with respect to every weight, layer by layer from the output back to the input. In PyTorch every learnable layer is an <code>nn.Module</code>, and a model is a module made of modules.</p>
+    <figure class="fig wide">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 660 330" role="img" aria-label="The course MLP: 768 inputs feed 256 hidden neurons, which feed 64 hidden neurons, which feed 2 outputs. Every neuron connects to every neuron in the next layer, and data only flows left to right.">
+          <defs><marker id="fa-mlp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-acc"/></marker></defs>
+          <line x1="80" y1="18" x2="572" y2="18" class="st-acc" stroke-width="2" marker-end="url(#fa-mlp)"/>
+          <text x="326" y="12" text-anchor="middle" class="sm b">forward pass: data flows left → right only (feed-forward)</text>
+          <g class="st-muted" stroke-width="0.9" stroke-opacity="0.5">
+            <line x1="92" y1="62" x2="238" y2="52"/>
+            <line x1="92" y1="62" x2="238" y2="90"/>
+            <line x1="92" y1="62" x2="238" y2="128"/>
+            <line x1="92" y1="62" x2="238" y2="166"/>
+            <line x1="92" y1="62" x2="238" y2="204"/>
+            <line x1="92" y1="104" x2="238" y2="52"/>
+            <line x1="92" y1="104" x2="238" y2="90"/>
+            <line x1="92" y1="104" x2="238" y2="128"/>
+            <line x1="92" y1="104" x2="238" y2="166"/>
+            <line x1="92" y1="104" x2="238" y2="204"/>
+            <line x1="92" y1="146" x2="238" y2="52"/>
+            <line x1="92" y1="146" x2="238" y2="90"/>
+            <line x1="92" y1="146" x2="238" y2="128"/>
+            <line x1="92" y1="146" x2="238" y2="166"/>
+            <line x1="92" y1="146" x2="238" y2="204"/>
+            <line x1="92" y1="188" x2="238" y2="52"/>
+            <line x1="92" y1="188" x2="238" y2="90"/>
+            <line x1="92" y1="188" x2="238" y2="128"/>
+            <line x1="92" y1="188" x2="238" y2="166"/>
+            <line x1="92" y1="188" x2="238" y2="204"/>
+            <line x1="262" y1="52" x2="408" y2="71"/>
+            <line x1="262" y1="52" x2="408" y2="109"/>
+            <line x1="262" y1="52" x2="408" y2="147"/>
+            <line x1="262" y1="52" x2="408" y2="185"/>
+            <line x1="262" y1="90" x2="408" y2="71"/>
+            <line x1="262" y1="90" x2="408" y2="109"/>
+            <line x1="262" y1="90" x2="408" y2="147"/>
+            <line x1="262" y1="90" x2="408" y2="185"/>
+            <line x1="262" y1="128" x2="408" y2="71"/>
+            <line x1="262" y1="128" x2="408" y2="109"/>
+            <line x1="262" y1="128" x2="408" y2="147"/>
+            <line x1="262" y1="128" x2="408" y2="185"/>
+            <line x1="262" y1="166" x2="408" y2="71"/>
+            <line x1="262" y1="166" x2="408" y2="109"/>
+            <line x1="262" y1="166" x2="408" y2="147"/>
+            <line x1="262" y1="166" x2="408" y2="185"/>
+            <line x1="262" y1="204" x2="408" y2="71"/>
+            <line x1="262" y1="204" x2="408" y2="109"/>
+            <line x1="262" y1="204" x2="408" y2="147"/>
+            <line x1="262" y1="204" x2="408" y2="185"/>
+            <line x1="432" y1="71" x2="568" y2="109"/>
+            <line x1="432" y1="71" x2="568" y2="147"/>
+            <line x1="432" y1="109" x2="568" y2="109"/>
+            <line x1="432" y1="109" x2="568" y2="147"/>
+            <line x1="432" y1="147" x2="568" y2="109"/>
+            <line x1="432" y1="147" x2="568" y2="147"/>
+            <line x1="432" y1="185" x2="568" y2="109"/>
+            <line x1="432" y1="185" x2="568" y2="147"/>
+          </g>
+          <circle cx="80" cy="62" r="12" class="f-surf st-fg" stroke-width="1.4"/>
+          <circle cx="80" cy="104" r="12" class="f-surf st-fg" stroke-width="1.4"/>
+          <circle cx="80" cy="146" r="12" class="f-surf st-fg" stroke-width="1.4"/>
+          <circle cx="80" cy="188" r="12" class="f-surf st-fg" stroke-width="1.4"/>
+          <text x="80" y="218" text-anchor="middle" class="b">⋮</text>
+          <text x="80" y="252" text-anchor="middle" class="sm b">input x</text>
+          <text x="80" y="268" text-anchor="middle" class="sm mono">768</text>
+          <circle cx="250" cy="52" r="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <circle cx="250" cy="90" r="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <circle cx="250" cy="128" r="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <circle cx="250" cy="166" r="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <circle cx="250" cy="204" r="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <text x="250" y="234" text-anchor="middle" class="b">⋮</text>
+          <text x="250" y="252" text-anchor="middle" class="sm b">hidden h1</text>
+          <text x="250" y="268" text-anchor="middle" class="sm mono">256</text>
+          <circle cx="420" cy="71" r="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <circle cx="420" cy="109" r="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <circle cx="420" cy="147" r="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <circle cx="420" cy="185" r="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <text x="420" y="215" text-anchor="middle" class="b">⋮</text>
+          <text x="420" y="252" text-anchor="middle" class="sm b">hidden h2</text>
+          <text x="420" y="268" text-anchor="middle" class="sm mono">64</text>
+          <circle cx="580" cy="109" r="12" class="f-hl st-fg" stroke-width="1.4"/>
+          <circle cx="580" cy="147" r="12" class="f-hl st-fg" stroke-width="1.4"/>
+          <text x="580" y="252" text-anchor="middle" class="sm b">output</text>
+          <text x="580" y="268" text-anchor="middle" class="sm mono">2</text>
+          <text x="165" y="296" text-anchor="middle" class="sm mono">W1, b1 → ReLU</text>
+          <text x="165" y="312" text-anchor="middle" class="sm muted">768×256 + 256 = 196,864</text>
+          <text x="335" y="296" text-anchor="middle" class="sm mono">W2, b2 → ReLU</text>
+          <text x="335" y="312" text-anchor="middle" class="sm muted">256×64 + 64 = 16,448</text>
+          <text x="500" y="296" text-anchor="middle" class="sm mono">W3, b3 → ReLU</text>
+          <text x="500" y="312" text-anchor="middle" class="sm muted">64×2 + 2 = 130</text>
+        </svg>
+      </div>
+      <figcaption>The course's MLP (lecture-1 p9) with the sizes used in the counter below. Each line is one weight: every neuron reads every neuron of the layer before (fully connected). Nothing points backwards, so a later layer never feeds an earlier one. That one-way flow is what "feed-forward" means. Shown: a few neurons per layer; the real sizes are underneath. Total = 213,442 parameters.</figcaption>
+    </figure>
+<pre class="code"><code>class MLP(nn.Module):                      <span class="c"># the course's MLP, lecture-1 p9</span>
+  def __init__(self, x_dim, h1_dim, h2_dim, out_dim):
+    super().__init__()
+    self.w1 = nn.Linear(x_dim, h1_dim, bias=True)
+    self.w2 = nn.Linear(h1_dim, h2_dim, bias=True)
+    self.w3 = nn.Linear(h2_dim, out_dim, bias=True)
+
+  def forward(self, x):
+    out = torch.relu(self.w1(x))
+    out = torch.relu(self.w2(out))
+    out = torch.relu(self.w3(out))
+    return out
+
+model = MLP(768, 256, 64, 2)
+print(sum(p.numel() for p in model.parameters()))   <span class="c"># counts every weight and bias</span></code></pre>
+    <div class="widget" id="mlp-widget">
+      <h3>MLP parameter counter</h3>
+      <p class="hint">Change the layer sizes. Each row applies in·out + out.</p>
+      <div class="controls">
+        <label for="mlp-x">x_dim<input type="number" id="mlp-x" value="768" min="1"></label>
+        <label for="mlp-h1">h1_dim<input type="number" id="mlp-h1" value="256" min="1"></label>
+        <label for="mlp-h2">h2_dim<input type="number" id="mlp-h2" value="64" min="1"></label>
+        <label for="mlp-o">out_dim<input type="number" id="mlp-o" value="2" min="1"></label>
+      </div>
+      <div class="out">
+        <div class="tbl-wrap"><table class="tbl" id="mlp-table"><thead><tr><th>Layer</th><th>Shape</th><th class="r">Weights</th><th class="r">Biases</th><th class="r">Total</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+    <p class="small muted">ReLU, softmax and pooling have no parameters; Linear, Embedding, Conv and LayerNorm do.</p>
+    <p class="src">lecture-1 p5, p8–9</p>
+  </section>
+
+  <!-- 0.4 ------------------------------------------------------------------ -->
+  <section class="topic" id="softmax">
+    <h2><span class="num">0.4</span>Softmax and cross-entropy: how a language model scores a guess</h2>
+    <p><span class="k">Intuition</span>For the next token a language model outputs one score (a <strong>logit</strong>) per word in its vocabulary. Softmax turns the scores into probabilities that add up to 1. The loss is small when the model gave the correct next token a high probability.</p>
+    <div class="formula">
+      <span class="eq" data-tex="\text{softmax:}\quad p_i = \frac{e^{z_i}}{\sum_j e^{z_j}}">softmax:        pᵢ = exp(zᵢ) / Σⱼ exp(zⱼ)</span>
+      <span class="eq" data-tex="\text{cross-entropy:}\quad \mathcal{L} = -\log p(\text{correct token})">cross-entropy:  loss = −log p(correct token)</span>
+      <span class="eq" data-tex="\text{with temperature } \tau \text{ (used when generating):}\quad p_i = \frac{e^{z_i/\tau}}{\sum_j e^{z_j/\tau}}">with temperature τ (used when generating):  pᵢ = exp(zᵢ/τ) / Σⱼ exp(zⱼ/τ)</span>
+      <span class="why">Worked: logits (3.0, 1.5, 1.0, −1.0) → exp = (20.09, 4.48, 2.72, 0.37), sum 27.65 → p = (0.726, 0.162, 0.098, 0.013). If the right answer is the first word, loss = −ln 0.726 = 0.32.</span>
+    </div>
+    <div class="widget" id="sm-widget">
+      <h3>Next-token softmax playground</h3>
+      <p class="hint">"The movie was ___". Drag the logits, pick the correct word, and watch the probabilities and the loss. Lower the temperature to make the distribution peakier; raise it to flatten it.</p>
+      <div class="logit-grid" id="sm-sliders"></div>
+      <div class="controls">
+        <label for="sm-temp">Temperature τ = <span id="sm-temp-v">1.0</span><input type="range" id="sm-temp" min="0.2" max="2.5" step="0.1" value="1"></label>
+        <label for="sm-correct">Correct next token<select id="sm-correct"></select></label>
+      </div>
+      <div class="out">
+        <div class="bars" id="sm-bars"></div>
+        <p>Cross-entropy loss = <span class="big" id="sm-loss">0.32</span></p>
+      </div>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>The LM head outputs V logits per position, so its weight matrix is d × V (the reason vocabulary size matters for parameters). Training a causal LM minimises this loss at every position at once (week 3).</p></div>
+    <p class="src">lecture-3 p22–28 (language modelling objective)</p>
+  </section>
+
+  <!-- 0.5 ------------------------------------------------------------------ -->
+  <section class="topic" id="gd">
+    <h2><span class="num">0.5</span>Gradient descent and the learning rate</h2>
+    <p><span class="k">Intuition</span>The gradient says which way the loss goes up; we take a small step the other way. The <strong>learning rate</strong> η sets the step size. Too small is slow; too large overshoots the minimum and the loss bounces or explodes.</p>
+    <div class="formula">
+      <span class="eq" data-tex="w \leftarrow w - \eta\,\frac{\partial \mathcal{L}}{\partial w}">w ← w − η · ∂L/∂w</span>
+      <span class="why">For the toy loss L(w) = (w − 3)² + 1 the gradient is 2(w − 3), so each step multiplies the distance to the minimum by (1 − 2η). η = 0.1 shrinks it by 0.8 each step; η = 1 flips it back and forth for ever; η &gt; 1 makes it grow (divergence).</span>
+    </div>
+    <div class="widget" id="gd-widget">
+      <h3>Gradient descent on L(w) = (w − 3)² + 1</h3>
+      <div class="controls">
+        <label for="gd-lr">Learning rate η = <span id="gd-lr-v">0.15</span><input type="range" id="gd-lr" min="0.02" max="1.2" step="0.01" value="0.15"></label>
+        <label for="gd-w0">Start w₀ = <span id="gd-w0-v">−2</span><input type="range" id="gd-w0" min="-3" max="9" step="0.5" value="-2"></label>
+        <label class="inline" for="gd-clip"><input type="checkbox" id="gd-clip"> Clip gradient at 2 (like <code>max_grad_norm</code>)</label>
+        <label for="gd-steps">Steps = <span id="gd-steps-v">8</span><input type="range" id="gd-steps" min="1" max="20" step="1" value="8"></label>
+      </div>
+      <div class="out">
+        <div class="svg-wrap" style="overflow-x:auto"><svg id="gd-svg" viewBox="0 0 560 270" role="img" aria-label="Loss curve with the path of gradient-descent steps" style="max-width:100%;height:auto;display:block;margin:0 auto"></svg></div>
+        <p id="gd-msg" class="small"></p>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="stack">
+        <h3>Words you will meet in <code>TrainingArguments</code></h3>
+        <ul>
+          <li><strong>Batch</strong>: the examples used for one gradient computation.</li>
+          <li><strong>Step</strong> (update): one change of the weights.</li>
+          <li><strong>Epoch</strong>: one full pass over the training data.</li>
+          <li><strong>Warm-up</strong>: start with a tiny η and raise it over the first steps, so early, noisy gradients don't throw the weights far.</li>
+        </ul>
+      </div>
+      <div class="stack">
+        <h3>&nbsp;</h3>
+        <ul>
+          <li><strong>Gradient clipping</strong> (<code>max_grad_norm</code>): if the gradient is huge, scale it down so one step can't be drastic.</li>
+          <li><strong>Weight decay</strong>: shrink weights a little every step; acts as L2 regularisation against overfitting.</li>
+          <li><strong>Gradient accumulation</strong>: add up gradients of k small batches, then update once; the effective batch is k times bigger, with the memory of a small batch.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T11 asks what <code>max_grad_norm</code>, <code>weight_decay</code> and warm-up do (answers above). T5 asks for the effective batch: per-device batch × gradient-accumulation steps × number of GPUs.</p></div>
+    <p class="src">lecture-1 p5 (backpropagation); pretraining-gpt notebook (TrainingArguments)</p>
+  </section>
+
+  <!-- 0.6 ------------------------------------------------------------------ -->
+  <section class="topic" id="adam">
+    <h2><span class="num">0.6</span>Optimizers: SGD and Adam, and why Adam costs memory</h2>
+    <p><span class="k">Intuition</span>Plain SGD only needs the gradient. <strong>Adam</strong> (and AdamW, the Trainer default) also keeps two running averages <em>for every parameter</em>: <strong>m</strong>, the average gradient (momentum), and <strong>v</strong>, the average squared gradient (used to give each parameter its own step size). Those two extra numbers per parameter are the biggest memory cost of training.</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 600 170" role="img" aria-label="Full fp32 training with Adam stores 16 bytes per parameter: 4 for the weight, 4 for the gradient, 4 for m and 4 for v.">
+          <rect x="20" y="40" width="130" height="46" rx="5" class="f-s1"/>
+          <rect x="152" y="40" width="130" height="46" rx="5" class="f-s2"/>
+          <rect x="284" y="40" width="130" height="46" rx="5" class="f-s3"/>
+          <rect x="416" y="40" width="130" height="46" rx="5" class="f-s3"/>
+          <text x="85" y="108" text-anchor="middle" class="b">weight</text>
+          <text x="217" y="108" text-anchor="middle" class="b">gradient</text>
+          <text x="349" y="108" text-anchor="middle" class="b">Adam m</text>
+          <text x="481" y="108" text-anchor="middle" class="b">Adam v</text>
+          <text x="85" y="126" text-anchor="middle" class="sm mono">4 B</text>
+          <text x="217" y="126" text-anchor="middle" class="sm mono">4 B</text>
+          <text x="349" y="126" text-anchor="middle" class="sm mono">4 B</text>
+          <text x="481" y="126" text-anchor="middle" class="sm mono">4 B</text>
+          <line x1="284" y1="146" x2="546" y2="146" class="st-muted" stroke-width="1"/>
+          <text x="415" y="162" text-anchor="middle" class="sm muted">optimizer states = 8 B</text>
+          <text x="20" y="26" class="sm muted">fp32 training with Adam, per parameter</text>
+          <text x="560" y="69" class="b mono">16 B</text>
+        </svg>
+      </div>
+      <figcaption>Per parameter: weights 4 B, gradients 4 B, Adam states 8 B. So full fp32 training needs 16 bytes × P, plus activations. Inference needs only the weights.</figcaption>
+    </figure>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{weights only (inference)} &amp;= 4P \text{ bytes}\\ \text{weights + gradients} &amp;= 8P\\ \text{Adam states alone} &amp;= 8P\\ \text{everything (fp32 + Adam)} &amp;= 16P &amp;&amp; (1\ \text{GB} = 10^9 \text{ bytes}) \end{aligned}">weights only (inference)      = 4·P  bytes</span>
+      <span class="eq" data-tex="">weights + gradients          = 8·P</span>
+      <span class="eq" data-tex="">Adam states alone            = 8·P</span>
+      <span class="eq" data-tex="">everything (fp32 + Adam)      = 16·P        (1 GB = 10⁹ bytes)</span>
+      <span class="why">Worked: P = 1.5B → 16 × 1.5×10⁹ = 24×10⁹ bytes = 24 GB, before activations. That is why a 15 GB Colab T4 cannot fully fine-tune even a 1B model in fp32.</span>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T4 GPU-memory questions have appeared in every paper since 2025T2. The Week 4 page has a calculator. Optimizer states are the largest part, and training needs more memory than inference because of gradients, optimizer states and activations.</p></div>
+    <p class="src">lecture-4 p7–11 (cost of fine-tuning); notes/pyq/ANALYSIS.md T4</p>
+  </section>
+
+  <!-- 0.7 ------------------------------------------------------------------ -->
+  <section class="topic" id="formats">
+    <h2><span class="num">0.7</span>Number formats: how many bytes per number</h2>
+    <p><span class="k">Intuition</span>Each weight is stored as a floating-point number. Fewer bits means less memory and faster maths but less precision. Mixed precision (fp16/bf16) and quantization (int8/int4) are the memory-saving tricks of Week 4.</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 600 214" role="img" aria-label="Bit layouts: fp32 has 1 sign, 8 exponent and 23 mantissa bits; fp16 has 1, 5 and 10; bf16 has 1, 8 and 7; int8 is 8 bits; int4 is 4 bits.">
+          <text x="60" y="40" text-anchor="end" class="mono b">fp32</text>
+          <rect x="70" y="26" width="13" height="20" class="f-s2"/>
+          <rect x="85" y="26" width="110" height="20" class="f-s1"/>
+          <rect x="197" y="26" width="321" height="20" class="f-s3"/>
+          <text x="528" y="41" class="mono sm">4 bytes</text>
+          <text x="60" y="76" text-anchor="end" class="mono b">fp16</text>
+          <rect x="70" y="62" width="13" height="20" class="f-s2"/>
+          <rect x="85" y="62" width="68" height="20" class="f-s1"/>
+          <rect x="155" y="62" width="139" height="20" class="f-s3"/>
+          <text x="304" y="77" class="mono sm">2 bytes · small range</text>
+          <text x="60" y="112" text-anchor="end" class="mono b">bf16</text>
+          <rect x="70" y="98" width="13" height="20" class="f-s2"/>
+          <rect x="85" y="98" width="110" height="20" class="f-s1"/>
+          <rect x="197" y="98" width="97" height="20" class="f-s3"/>
+          <text x="304" y="113" class="mono sm">2 bytes · fp32's range</text>
+          <text x="60" y="148" text-anchor="end" class="mono b">int8</text>
+          <rect x="70" y="134" width="111" height="20" class="f-muted"/>
+          <text x="191" y="149" class="mono sm">1 byte</text>
+          <text x="60" y="184" text-anchor="end" class="mono b">int4</text>
+          <rect x="70" y="170" width="55" height="20" class="f-muted"/>
+          <text x="135" y="185" class="mono sm">0.5 byte</text>
+          <rect x="360" y="140" width="12" height="12" class="f-s2"/><text x="378" y="150" class="sm">sign</text>
+          <rect x="420" y="140" width="12" height="12" class="f-s1"/><text x="438" y="150" class="sm">exponent (range)</text>
+          <rect x="360" y="162" width="12" height="12" class="f-s3"/><text x="378" y="172" class="sm">mantissa (precision)</text>
+          <rect x="360" y="184" width="12" height="12" class="f-muted"/><text x="378" y="194" class="sm">integer code</text>
+          <text x="70" y="14" class="sm muted">one cell ≈ one bit, drawn to scale</text>
+        </svg>
+      </div>
+      <figcaption>bf16 keeps fp32's 8 exponent bits (same range) and drops precision; fp16 has a smaller range. Bytes per number are what the exam uses.</figcaption>
+    </figure>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Format</th><th class="r">Bytes / number</th><th>Where you see it</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">fp32</td><td class="r">4</td><td>Default PyTorch weights; Adam's m and v</td></tr>
+          <tr><td class="mono">fp16</td><td class="r">2</td><td><code>fp16=True</code>; use this on a Colab <strong>T4</strong> (no bf16 support)</td></tr>
+          <tr><td class="mono">bf16</td><td class="r">2</td><td><code>bf16=True</code> on A100/H100 (the course's GPT-2 run)</td></tr>
+          <tr><td class="mono">int8</td><td class="r">1</td><td><code>BitsAndBytesConfig(load_in_8bit=True)</code></td></tr>
+          <tr><td class="mono">int4</td><td class="r">0.5</td><td><code>load_in_4bit=True</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="formula"><span class="why">Worked: a 7B model's weights take 7×10⁹ × 4 B = 28 GB in fp32, 14 GB in fp16, 7 GB in int8 and 3.5 GB in int4.</span></div>
+    <div class="callout trap"><span class="title">Trap</span><p>Use 1 GB = 10⁹ bytes unless the question says GiB. Using 2³⁰ gives 26.08 instead of 28 and falls outside the answer range. Mixed-precision training (fp16) does <strong>not</strong> halve Adam's states: they stay fp32.</p></div>
+    <p class="src">ContPreTrain notebook (8-bit loading); pretraining-gpt notebook (bf16/tf32 notes). Bit layouts <span class="beyond">Beyond the course</span></p>
+  </section>
+
+  <!-- 0.8 ------------------------------------------------------------------ -->
+  <section class="topic" id="embeddings">
+    <h2><span class="num">0.8</span>Embeddings: from token ids to vectors</h2>
+    <p><span class="k">Intuition</span>The tokenizer turns text into integer ids. An embedding layer is a big table with one row of d numbers per vocabulary entry; the model looks up the row for each id. The rows are learned, so similar tokens end up with similar vectors.</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 640 270" role="img" aria-label="The embedding matrix has V rows and d columns. The ids 3, 0 and 5 select rows 3, 0 and 5, giving three vectors of length d.">
+          <defs><marker id="fa2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-fg"/></marker></defs>
+          <text x="20" y="22" class="sm muted">token ids</text>
+          <g class="mono">
+            <rect x="20" y="34" width="44" height="30" rx="5" class="f-hl"/><text x="42" y="54" text-anchor="middle" style="fill:var(--hl-ink)">3</text>
+            <rect x="20" y="74" width="44" height="30" rx="5" class="f-hl"/><text x="42" y="94" text-anchor="middle" style="fill:var(--hl-ink)">0</text>
+            <rect x="20" y="114" width="44" height="30" rx="5" class="f-hl"/><text x="42" y="134" text-anchor="middle" style="fill:var(--hl-ink)">5</text>
+          </g>
+          <text x="210" y="22" text-anchor="middle" class="sm muted">embedding matrix E: V × d</text>
+          <g>
+            <rect x="140" y="34" width="140" height="22" class="f-soft"/>
+            <rect x="140" y="58" width="140" height="22" class="f-surf2"/>
+            <rect x="140" y="82" width="140" height="22" class="f-surf2"/>
+            <rect x="140" y="106" width="140" height="22" class="f-soft"/>
+            <rect x="140" y="130" width="140" height="22" class="f-surf2"/>
+            <rect x="140" y="154" width="140" height="22" class="f-soft"/>
+            <rect x="140" y="178" width="140" height="22" class="f-surf2"/>
+            <rect x="140" y="202" width="140" height="22" class="f-surf2"/>
+          </g>
+          <g class="mono sm">
+            <text x="132" y="49" text-anchor="end" class="sm mono">0</text>
+            <text x="132" y="73" text-anchor="end" class="sm mono">1</text>
+            <text x="132" y="97" text-anchor="end" class="sm mono">2</text>
+            <text x="132" y="121" text-anchor="end" class="sm mono">3</text>
+            <text x="132" y="145" text-anchor="end" class="sm mono">4</text>
+            <text x="132" y="169" text-anchor="end" class="sm mono">5</text>
+            <text x="132" y="193" text-anchor="end" class="sm mono">⋮</text>
+            <text x="132" y="217" text-anchor="end" class="sm mono">V−1</text>
+          </g>
+          <text x="210" y="246" text-anchor="middle" class="sm">d columns (e.g. 768)</text>
+          <g class="st-fg" stroke-width="1.2" fill="none">
+            <path d="M64,49 C100,49 100,117 136,117" marker-end="url(#fa2)"/>
+            <path d="M64,89 C100,89 100,45 136,45" marker-end="url(#fa2)"/>
+            <path d="M64,129 C100,129 100,165 136,165" marker-end="url(#fa2)"/>
+            <line x1="290" y1="117" x2="386" y2="60" marker-end="url(#fa2)"/>
+            <line x1="290" y1="45" x2="386" y2="100" marker-end="url(#fa2)"/>
+            <line x1="290" y1="165" x2="386" y2="140" marker-end="url(#fa2)"/>
+          </g>
+          <text x="470" y="22" text-anchor="middle" class="sm muted">output: one d-vector per token</text>
+          <rect x="392" y="48" width="160" height="22" class="f-soft st-acc" stroke-width="1"/>
+          <rect x="392" y="88" width="160" height="22" class="f-soft st-acc" stroke-width="1"/>
+          <rect x="392" y="128" width="160" height="22" class="f-soft st-acc" stroke-width="1"/>
+          <text x="562" y="63" class="sm mono">row 3</text>
+          <text x="562" y="103" class="sm mono">row 0</text>
+          <text x="562" y="143" class="sm mono">row 5</text>
+          <text x="472" y="190" text-anchor="middle" class="sm">shape (3, d)</text>
+        </svg>
+      </div>
+      <figcaption>An embedding layer is a lookup: ids pick rows of a V × d matrix. It holds V·d parameters, so vocabulary size directly drives model size.</figcaption>
+    </figure>
+    <div class="formula">
+      <span class="eq" data-tex="\texttt{nn.Embedding}(V, d) \;\longrightarrow\; V\cdot d \text{ parameters (no bias)}">nn.Embedding(V, d)  →  V·d parameters      (no bias)</span>
+      <span class="eq" data-tex="\text{positional embeddings (learned, GPT-style)} \;\longrightarrow\; L\cdot d \qquad (L = \text{context length})">positional embeddings (learned, GPT-style)  →  L·d   (L = context length)</span>
+      <span class="why">Worked: GPT-2 small, V = 50,257 and d = 768 → 38,597,376 ≈ 38.6M token-embedding parameters; 1024 positions add 786,432.</span>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T1 appears in almost every paper. If the question only says "embedding layer", the official key counted token embeddings only (V·d). Add L·d only when positional embeddings are mentioned.</p></div>
+    <p class="src">lecture-1 p11–12 (<code>nn.Embedding(vocab_size, embed_dim, padding_idx=0)</code>); lecture-3 p40</p>
+  </section>
+
+  <!-- 0.9 ------------------------------------------------------------------ -->
+  <section class="topic" id="archs">
+    <h2><span class="num">0.9</span>MLP, CNN, RNN and Transformer for text</h2>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Model</th><th>Key idea (course)</th><th>Weakness for text</th></tr></thead>
+        <tbody>
+          <tr><td><strong>MLP</strong></td><td>Feed-forward, fully connected; trained with backprop</td><td>Fixed input size; no notion of word order</td></tr>
+          <tr><td><strong>CNN</strong></td><td>Feed-forward with <strong>weight sharing</strong>: a kernel slides over the input with the same weights</td><td>Only sees a local window per layer</td></tr>
+          <tr><td><strong>RNN / LSTM</strong></td><td>Same weights U, W, V at every time step; state sᵢ carries the past</td><td>Must run step by step, so training <strong>cannot be parallelised</strong> over positions; long-range memory fades</td></tr>
+          <tr><td><strong>Transformer</strong></td><td>Same weights for every position, and every token attends to every other token at once</td><td>Attention cost grows as N² with sequence length N</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 700 220" role="img" aria-label="An RNN passes a state from token to token, so step 4 waits for steps 1 to 3. A transformer connects every token to every other token directly, so all positions are processed in parallel.">
+          <defs><marker id="fa3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-fg"/></marker></defs>
+          <text x="170" y="20" text-anchor="middle" class="b">RNN: sequential</text>
+          <g>
+            <rect x="20" y="70" width="56" height="40" rx="6" class="f-soft st-acc" stroke-width="1.4"/>
+            <rect x="110" y="70" width="56" height="40" rx="6" class="f-soft st-acc" stroke-width="1.4"/>
+            <rect x="200" y="70" width="56" height="40" rx="6" class="f-soft st-acc" stroke-width="1.4"/>
+            <rect x="290" y="70" width="56" height="40" rx="6" class="f-soft st-acc" stroke-width="1.4"/>
+            <text x="48" y="95" text-anchor="middle" class="mono sm">s₁</text>
+            <text x="138" y="95" text-anchor="middle" class="mono sm">s₂</text>
+            <text x="228" y="95" text-anchor="middle" class="mono sm">s₃</text>
+            <text x="318" y="95" text-anchor="middle" class="mono sm">s₄</text>
+          </g>
+          <g class="st-fg" stroke-width="1.3" fill="none">
+            <line x1="76" y1="90" x2="108" y2="90" marker-end="url(#fa3)"/>
+            <line x1="166" y1="90" x2="198" y2="90" marker-end="url(#fa3)"/>
+            <line x1="256" y1="90" x2="288" y2="90" marker-end="url(#fa3)"/>
+            <line x1="48" y1="150" x2="48" y2="112" marker-end="url(#fa3)"/>
+            <line x1="138" y1="150" x2="138" y2="112" marker-end="url(#fa3)"/>
+            <line x1="228" y1="150" x2="228" y2="112" marker-end="url(#fa3)"/>
+            <line x1="318" y1="150" x2="318" y2="112" marker-end="url(#fa3)"/>
+          </g>
+          <text x="92" y="82" text-anchor="middle" class="sm mono">W</text>
+          <text x="182" y="82" text-anchor="middle" class="sm mono">W</text>
+          <text x="272" y="82" text-anchor="middle" class="sm mono">W</text>
+          <g class="mono">
+            <text x="48" y="170" text-anchor="middle" class="sm mono">the</text>
+            <text x="138" y="170" text-anchor="middle" class="sm mono">movie</text>
+            <text x="228" y="170" text-anchor="middle" class="sm mono">was</text>
+            <text x="318" y="170" text-anchor="middle" class="sm mono">great</text>
+          </g>
+          <text x="183" y="200" text-anchor="middle" class="sm muted">s₄ waits for s₁, s₂, s₃</text>
+
+          <text x="530" y="20" text-anchor="middle" class="b">Transformer: all at once</text>
+          <g class="st-muted" stroke-width="1.1">
+            <line x1="410" y1="90" x2="490" y2="90"/><line x1="410" y1="90" x2="570" y2="90"/><line x1="410" y1="90" x2="650" y2="90"/>
+            <line x1="490" y1="90" x2="570" y2="90"/><line x1="490" y1="90" x2="650" y2="90"/><line x1="570" y1="90" x2="650" y2="90"/>
+          </g>
+          <g class="st-acc f-none" stroke-width="1.4" fill="none">
+            <path d="M410,78 C450,40 530,40 570,78"/>
+            <path d="M490,78 C530,30 610,30 650,78"/>
+            <path d="M410,102 C470,150 590,150 650,102"/>
+          </g>
+          <g>
+            <circle cx="410" cy="90" r="14" class="f-soft st-acc" stroke-width="1.4"/>
+            <circle cx="490" cy="90" r="14" class="f-soft st-acc" stroke-width="1.4"/>
+            <circle cx="570" cy="90" r="14" class="f-soft st-acc" stroke-width="1.4"/>
+            <circle cx="650" cy="90" r="14" class="f-soft st-acc" stroke-width="1.4"/>
+          </g>
+          <g>
+            <text x="410" y="170" text-anchor="middle" class="sm mono">the</text>
+            <text x="490" y="170" text-anchor="middle" class="sm mono">movie</text>
+            <text x="570" y="170" text-anchor="middle" class="sm mono">was</text>
+            <text x="650" y="170" text-anchor="middle" class="sm mono">great</text>
+          </g>
+          <text x="530" y="200" text-anchor="middle" class="sm muted">every pair connected; N² pairs</text>
+        </svg>
+      </div>
+      <figcaption>Both share weights across positions, so both handle any sequence length. Only the transformer can process all positions in parallel during training, which is why it took over NLP (lecture-1 p7).</figcaption>
+    </figure>
+    <div class="callout exam"><span class="title">Exam angle</span><p>"Why transformers over RNNs?" → parallel training across positions. "What grows quadratically?" → attention scores and memory in sequence length (O(N²)).</p></div>
+    <p class="src">lecture-1 p5–12, p21–22</p>
+  </section>
+
+  <!-- 0.10 ----------------------------------------------------------------- -->
+  <section class="topic" id="attention">
+    <h2><span class="num">0.10</span>Self-attention</h2>
+    <p><span class="k">Intuition</span>To update the vector for "stunning", the model asks every other token "how relevant are you to me?", turns the answers into weights that sum to 1, and takes the weighted average of their information. Each token does this at the same time.</p>
+    <div class="formula">
+      <span class="eq" data-tex="Q = XW_Q,\quad K = XW_K,\quad V = XW_V \qquad (W_Q, W_K, W_V \in \mathbb{R}^{d\times d})">Q = X W_Q,   K = X W_K,   V = X W_V            (W_Q, W_K, W_V are d × d)</span>
+      <span class="eq" data-tex="\text{scores} = \frac{QK^{\top}}{\sqrt{d_k}} \qquad (N \times N\text{: one score per pair})">scores = Q Kᵀ / √d_k                            (N × N: one score per pair)</span>
+      <span class="eq" data-tex="A = \operatorname{softmax}(\text{scores}) \text{ row by row} \qquad (\text{each row sums to } 1)">A = softmax(scores)  row by row                 (each row sums to 1)</span>
+      <span class="eq" data-tex="\text{output} = AV,\ \text{ then one more projection } W_O \in \mathbb{R}^{d\times d}">output = A V,  then one more projection W_O (d × d)</span>
+    </div>
+    <div class="widget" id="att-widget">
+      <h3>Attention-weight heatmap</h3>
+      <p class="hint">Rows are the token being updated (query), columns are the tokens it reads (keys). The scores are a hand-made toy example, not from a trained model. Click a row to see what that token reads.</p>
+      <div class="controls">
+        <label class="inline" for="att-causal"><input type="checkbox" id="att-causal"> Causal mask (GPT-style: no peeking at later tokens)</label>
+        <label for="att-temp">Sharpness: divide scores by <span id="att-temp-v">1.0</span><input type="range" id="att-temp" min="0.3" max="3" step="0.1" value="1"></label>
+      </div>
+      <div class="out">
+        <div style="overflow-x:auto"><table class="heat" id="att-table" aria-label="Attention weights"></table></div>
+        <p id="att-explain" class="small"></p>
+      </div>
+    </div>
+    <p><span class="k">Multi-head</span>With h heads, each head works in a smaller space of size d_head = d / h (GPT-2: 768 / 12 = 64; lecture-3 p41 writes W_Q per head as 768 × 64). The h heads together still use one d × d matrix for each of Q, K, V and O. So <strong>the number of heads does not change the parameter count</strong>; it only changes how the d columns are split.</p>
+    <div class="formula">
+      <span class="eq" data-tex="\text{attention params per layer} = 4d^2\ (+\,4d \text{ biases}) \qquad \text{independent of } h \text{ and } N">attention params per layer = 4·d²  (+ 4·d biases)     independent of h and of N</span>
+      <span class="why">Worked: d = 768 → 4 × 589,824 = 2,359,296 weights (+3,072 biases). With 8 heads or 24 heads it is the same number.</span>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T2: "Q, K, V projections" → 3d²; "Q, K, V and output" → 4d². Sequence length and head count given in the question are distractors.</p></div>
+    <p class="src">lecture-1 p12; lecture-3 p35, p41</p>
+  </section>
+
+  <!-- 0.11 ----------------------------------------------------------------- -->
+  <section class="topic" id="transformer">
+    <h2><span class="num">0.11</span>The transformer block: encoder and decoder</h2>
+    <p><span class="k">Intuition</span>A block is attention (tokens exchange information) followed by a feed-forward network (each token thinks on its own). Around each sub-layer there is a residual "skip" connection and a layer normalisation, which keep deep stacks trainable. A model is N copies of the block.</p>
+    <figure class="fig wide">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 700 440" role="img" aria-label="Encoder block: multi-head attention, add and norm, feed-forward network, add and norm. Decoder block: masked multi-head attention, add and norm, cross-attention reading the encoder output, add and norm, feed-forward network, add and norm. Residual connections skip around each sub-layer.">
+          <defs><marker id="fa4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-fg"/></marker></defs>
+          <text x="150" y="22" text-anchor="middle" class="b">Encoder block (BERT-style)</text>
+          <rect x="40" y="36" width="220" height="250" rx="12" class="f-none st-muted" stroke-width="1" stroke-dasharray="5 4"/>
+          <text x="270" y="60" class="sm muted">× N</text>
+          <rect x="70" y="232" width="160" height="38" rx="7" class="f-soft st-acc" stroke-width="1.4"/>
+          <text x="150" y="256" text-anchor="middle" class="b sm">Multi-head attention</text>
+          <rect x="70" y="182" width="160" height="30" rx="7" class="f-surf2"/>
+          <text x="150" y="202" text-anchor="middle" class="sm">Add &amp; Norm</text>
+          <rect x="70" y="122" width="160" height="40" rx="7" class="f-hl"/>
+          <text x="150" y="141" text-anchor="middle" class="b sm" style="fill:var(--hl-ink)">Feed-forward</text>
+          <text x="150" y="155" text-anchor="middle" class="sm mono" style="fill:var(--hl-ink)">d → 4d → d</text>
+          <rect x="70" y="72" width="160" height="30" rx="7" class="f-surf2"/>
+          <text x="150" y="92" text-anchor="middle" class="sm">Add &amp; Norm</text>
+          <g class="st-fg" stroke-width="1.3" fill="none">
+            <line x1="150" y1="330" x2="150" y2="272" marker-end="url(#fa4)"/>
+            <line x1="150" y1="232" x2="150" y2="214" marker-end="url(#fa4)"/>
+            <line x1="150" y1="182" x2="150" y2="164" marker-end="url(#fa4)"/>
+            <line x1="150" y1="122" x2="150" y2="104" marker-end="url(#fa4)"/>
+            <line x1="150" y1="72" x2="150" y2="44" marker-end="url(#fa4)"/>
+          </g>
+          <g class="st-acc" stroke-width="1.3" fill="none" stroke-dasharray="4 3">
+            <path d="M150,290 L54,290 L54,197 L68,197" marker-end="url(#fa4)"/>
+            <path d="M150,172 L246,172 L246,87 L232,87" marker-end="url(#fa4)"/>
+          </g>
+          <text x="58" y="312" class="sm muted">residual</text>
+          <text x="150" y="350" text-anchor="middle" class="sm">token + position embeddings</text>
+
+          <text x="510" y="22" text-anchor="middle" class="b">Decoder block (GPT has only this, minus cross-attention)</text>
+          <rect x="400" y="36" width="220" height="356" rx="12" class="f-none st-muted" stroke-width="1" stroke-dasharray="5 4"/>
+          <text x="630" y="60" class="sm muted">× N</text>
+          <rect x="430" y="338" width="160" height="38" rx="7" class="f-soft st-acc" stroke-width="1.4"/>
+          <text x="510" y="355" text-anchor="middle" class="b sm">Masked multi-head</text>
+          <text x="510" y="369" text-anchor="middle" class="sm">attention</text>
+          <rect x="430" y="292" width="160" height="28" rx="7" class="f-surf2"/>
+          <text x="510" y="311" text-anchor="middle" class="sm">Add &amp; Norm</text>
+          <rect x="430" y="236" width="160" height="38" rx="7" class="f-soft st-acc" stroke-width="1.4"/>
+          <text x="510" y="253" text-anchor="middle" class="b sm">Cross-attention</text>
+          <text x="510" y="267" text-anchor="middle" class="sm">(reads encoder)</text>
+          <rect x="430" y="190" width="160" height="28" rx="7" class="f-surf2"/>
+          <text x="510" y="209" text-anchor="middle" class="sm">Add &amp; Norm</text>
+          <rect x="430" y="132" width="160" height="40" rx="7" class="f-hl"/>
+          <text x="510" y="151" text-anchor="middle" class="b sm" style="fill:var(--hl-ink)">Feed-forward</text>
+          <text x="510" y="165" text-anchor="middle" class="sm mono" style="fill:var(--hl-ink)">d → 4d → d</text>
+          <rect x="430" y="86" width="160" height="28" rx="7" class="f-surf2"/>
+          <text x="510" y="105" text-anchor="middle" class="sm">Add &amp; Norm</text>
+          <g class="st-fg" stroke-width="1.3" fill="none">
+            <line x1="510" y1="420" x2="510" y2="378" marker-end="url(#fa4)"/>
+            <line x1="510" y1="338" x2="510" y2="322" marker-end="url(#fa4)"/>
+            <line x1="510" y1="292" x2="510" y2="276" marker-end="url(#fa4)"/>
+            <line x1="510" y1="236" x2="510" y2="220" marker-end="url(#fa4)"/>
+            <line x1="510" y1="190" x2="510" y2="174" marker-end="url(#fa4)"/>
+            <line x1="510" y1="132" x2="510" y2="116" marker-end="url(#fa4)"/>
+            <line x1="510" y1="86" x2="510" y2="44" marker-end="url(#fa4)"/>
+            <path d="M262,60 C340,60 350,255 428,255" marker-end="url(#fa4)"/>
+          </g>
+          <text x="338" y="150" text-anchor="middle" class="sm">encoder</text>
+          <text x="338" y="164" text-anchor="middle" class="sm">output → K, V</text>
+          <text x="510" y="436" text-anchor="middle" class="sm">output tokens so far (shifted right)</text>
+        </svg>
+      </div>
+      <figcaption>Encoder blocks let every token see every token (BERT). Decoder blocks mask future tokens (GPT) and, in an encoder–decoder model like T5, add cross-attention to the encoder's output. Residual paths are dashed (shown on the encoder; the decoder has one around each sub-layer too).</figcaption>
+    </figure>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{attention} &amp;= 4d^2 + 4d &amp;&amp; (Q, K, V, O \text{ with biases})\\ \text{feed-forward} &amp;= 2\,d\,d_{ff} + d_{ff} + d = 8d^2 + 5d &amp;&amp; (d_{ff} = 4d)\\ \text{2 LayerNorms} &amp;= 2 \times 2d = 4d &amp;&amp; (\text{a scale } \gamma \text{ and a shift } \beta \text{ per dimension})\\ \text{one GPT block} &amp;= 12d^2 + 13d &amp;&amp; (d = 768 \Rightarrow 7{,}087{,}872) \end{aligned}">attention        4d² + 4d          (Q, K, V, O with biases)</span>
+      <span class="eq" data-tex="">feed-forward     2·d·d_ff + d_ff + d   = 8d² + 5d when d_ff = 4d</span>
+      <span class="eq" data-tex="">2 LayerNorms     2 × 2d = 4d       (a scale γ and a shift β per dimension)</span>
+      <span class="eq" data-tex="">one GPT block    12d² + 13d        (d = 768 → 7,087,872)</span>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T3 FFN: 2·768·3072 + 3072 + 768 = 4,722,432 ≈ 4.72M. Week 3 has a full GPT parameter calculator. Model families: encoder-only for understanding (classification, NER), decoder-only for generation, encoder–decoder for sequence-to-sequence (translation, summarisation).</p></div>
+    <p class="src">lecture-1 p12, p22; lecture-3 p35, p39–43</p>
+  </section>
+
+  <!-- 0.12 ----------------------------------------------------------------- -->
+  <section class="topic" id="splits">
+    <h2><span class="num">0.12</span>Train, validation, test, and overfitting</h2>
+    <p><span class="k">Definition</span>The <strong>training</strong> split updates the weights. The <strong>validation</strong> split is checked during training to pick settings and the best checkpoint (<code>eval_strategy</code>, <code>save_strategy</code>). The <strong>test</strong> split is used once at the end. <strong>Overfitting</strong> means the model memorises the training data: training loss keeps falling while validation loss starts rising.</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 560 250" role="img" aria-label="Illustrative loss curves: training loss keeps falling with each epoch, while validation loss falls until about epoch 5 and then rises. The best checkpoint is where validation loss is lowest.">
+          <line x1="60" y1="20" x2="60" y2="200" class="st-muted" stroke-width="1"/>
+          <line x1="60" y1="200" x2="530" y2="200" class="st-muted" stroke-width="1"/>
+          <g class="st-line" stroke-width="1"><line x1="60" y1="155" x2="530" y2="155"/><line x1="60" y1="110" x2="530" y2="110"/><line x1="60" y1="65" x2="530" y2="65"/></g>
+          <text x="52" y="204" text-anchor="end" class="sm muted">0</text>
+          <text x="52" y="69" text-anchor="end" class="sm muted">high</text>
+          <text x="20" y="130" class="sm muted" transform="rotate(-90 20 130)">loss</text>
+          <text x="295" y="232" text-anchor="middle" class="sm muted">epoch (1 → 10)</text>
+          <polyline points="60,40 107,80 154,108 201,128 248,142 295,152 342,160 389,166 436,171 483,175 530,178" style="fill:none;stroke:var(--s1);stroke-width:2"/>
+          <polyline points="60,48 107,86 154,114 201,132 248,140 295,138 342,132 389,124 436,114 483,103 530,92" style="fill:none;stroke:var(--s2);stroke-width:2"/>
+          <circle cx="257" cy="140" r="5" style="fill:var(--surface);stroke:var(--fg);stroke-width:2"/>
+          <text x="257" y="128" text-anchor="middle" class="sm b">best checkpoint</text>
+          <text x="520" y="172" text-anchor="end" class="sm">training loss</text>
+          <text x="520" y="86" text-anchor="end" class="sm">validation loss</text>
+          <text x="420" y="40" text-anchor="middle" class="sm muted">overfitting region →</text>
+        </svg>
+      </div>
+      <figcaption>Illustrative shapes, not real data. When the two curves separate, the model has started to memorise; keep the checkpoint with the lowest validation loss.</figcaption>
+    </figure>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Remedies the quiz accepts: more data, weight decay (regularisation), early stopping on validation loss, fewer trainable parameters (head-only or LoRA instead of full fine-tuning when data is small).</p></div>
+    <p class="src">lecture-1 p14–16; lecture-4 p4–6</p>
+  </section>
+
+  <!-- practice ------------------------------------------------------------- -->
+  <section class="topic" id="practice">
+    <h2><span class="num">0.13</span>Practice</h2>
+    <p class="muted small">Fresh questions on the foundations. They check instantly; your results stay in this browser.</p>
+    <div class="qset">
+      <p class="qscore"></p>
+
+      <div class="q" id="f-q1" data-type="sa" data-answer="4.20" data-tol="0.01" data-unit="million" data-marks="2">
+        <p class="q-stem">How many parameters does <code>nn.Linear(1024, 4096, bias=True)</code> have? Give the answer in millions, to 2 decimals.</p>
+        <div class="q-explain" hidden><p>1024 × 4096 = 4,194,304 weights + 4,096 biases = 4,198,400 ≈ <strong>4.20M</strong>.</p></div>
+      </div>
+
+      <div class="q" id="f-q2" data-type="sa" data-answer="0.79" data-tol="0.01" data-marks="2">
+        <p class="q-stem">A model gives logits (2, 0, 0) for three candidate tokens. What probability does softmax assign to the first token? (2 decimals)</p>
+        <div class="q-explain" hidden><p>e² / (e² + e⁰ + e⁰) = 7.389 / 9.389 = <strong>0.787 ≈ 0.79</strong>.</p></div>
+      </div>
+
+      <div class="q" id="f-q3" data-type="mcq" data-answer="b" data-marks="2">
+        <p class="q-stem">According to the course, what gives transformers their edge over RNNs and LSTMs for NLP?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="f-q3" value="a"> They always have fewer parameters.</label>
+          <label><input type="radio" name="f-q3" value="b"> Their training can be parallelised across positions, while RNNs must process tokens one after another.</label>
+          <label><input type="radio" name="f-q3" value="c"> They do not share weights across positions.</label>
+          <label><input type="radio" name="f-q3" value="d"> They can only process sequences of a fixed length.</label>
+        </div>
+        <div class="q-explain" hidden><p>Both share weights across time steps (so both handle any length). The transformer's advantage is parallel training (lecture-1 p7).</p></div>
+      </div>
+
+      <div class="q" id="f-q4" data-type="sa" data-answer="15.36" data-tol="0.01" data-unit="million" data-marks="2">
+        <p class="q-stem">A tokenizer has a vocabulary of 30,000 and the model width is 512. How many parameters are in the token-embedding matrix, in millions?</p>
+        <div class="q-explain" hidden><p>V·d = 30,000 × 512 = 15,360,000 = <strong>15.36M</strong>. Embeddings have no bias.</p></div>
+      </div>
+
+      <div class="q" id="f-q5" data-type="msq" data-answer="a,b,c" data-marks="3">
+        <p class="q-stem">A model has d_model = 512. You change multi-head attention from 8 heads to 16 heads and change nothing else. Select all that are true.</p>
+        <div class="q-opts">
+          <label><input type="checkbox" value="a"> The per-head dimension falls from 64 to 32.</label>
+          <label><input type="checkbox" value="b"> The total number of parameters in W_Q, W_K, W_V and W_O is unchanged.</label>
+          <label><input type="checkbox" value="c"> Each layer now computes 16 attention-weight matrices instead of 8.</label>
+          <label><input type="checkbox" value="d"> The feed-forward network of each block gets twice as many parameters.</label>
+        </div>
+        <div class="q-explain" hidden><p>d_head = d/h: 512/8 = 64 → 512/16 = 32. Q, K, V, O stay d × d each (4d²). One attention map per head, so 16 maps. The FFN does not depend on h.</p></div>
+      </div>
+
+      <div class="q" id="f-q6" data-type="mcq" data-answer="b" data-marks="2">
+        <p class="q-stem">During training, the loss jumps up and down and then becomes NaN in the first few hundred steps. Which change is the most direct fix?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="f-q6" value="a"> Increase the learning rate.</label>
+          <label><input type="radio" name="f-q6" value="b"> Lower the learning rate and add warm-up and gradient clipping (<code>max_grad_norm</code>).</label>
+          <label><input type="radio" name="f-q6" value="c"> Increase the vocabulary size.</label>
+          <label><input type="radio" name="f-q6" value="d"> Remove the validation split.</label>
+        </div>
+        <div class="q-explain" hidden><p>Steps that are too big overshoot the minimum (the gradient-descent widget with η &gt; 1). Warm-up and clipping limit drastic early updates.</p></div>
+      </div>
+
+      <div class="q" id="f-q7" data-type="sa" data-answer="6" data-tol="0.01" data-unit="GB" data-marks="2">
+        <p class="q-stem">How much memory do the weights alone of a 3-billion-parameter model need in fp16? Use 1 GB = 10⁹ bytes.</p>
+        <div class="q-explain" hidden><p>3×10⁹ × 2 bytes = 6×10⁹ bytes = <strong>6 GB</strong>.</p></div>
+      </div>
+
+      <div class="q" id="f-q8" data-type="sa" data-answer="16" data-tol="0" data-unit="bytes" data-marks="2">
+        <p class="q-stem">In plain fp32 training with the Adam optimizer, how many bytes per parameter are needed for weights, gradients and optimizer states together (ignore activations)?</p>
+        <div class="q-explain" hidden><p>4 (weight) + 4 (gradient) + 4 (m) + 4 (v) = <strong>16 bytes</strong>.</p></div>
+      </div>
+
+      <div class="q" id="f-q9" data-type="mcq" data-answer="c" data-marks="2">
+        <p class="q-stem">Which pattern of losses shows overfitting?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="f-q9" value="a"> Training and validation loss both fall steadily.</label>
+          <label><input type="radio" name="f-q9" value="b"> Training and validation loss both stay high.</label>
+          <label><input type="radio" name="f-q9" value="c"> Training loss keeps falling while validation loss starts rising.</label>
+          <label><input type="radio" name="f-q9" value="d"> Validation loss is slightly lower than training loss early on.</label>
+        </div>
+        <div class="q-explain" hidden><p>The gap opening between the curves means the model is memorising the training split (topic 0.12).</p></div>
+      </div>
+
+      <div class="q" id="f-q10" data-type="msq" data-answer="a,b,d" data-marks="3">
+        <p class="q-stem">Which of these have learnable parameters? Select all that apply.</p>
+        <div class="q-opts">
+          <label><input type="checkbox" value="a"> <code>nn.Linear</code></label>
+          <label><input type="checkbox" value="b"> <code>nn.Embedding</code></label>
+          <label><input type="checkbox" value="c"> <code>torch.relu</code></label>
+          <label><input type="checkbox" value="d"> <code>nn.LayerNorm</code></label>
+          <label><input type="checkbox" value="e"> softmax</label>
+        </div>
+        <div class="q-explain" hidden><p>Linear (W, b), Embedding (the V × d table) and LayerNorm (γ, β) learn. ReLU and softmax are fixed functions.</p></div>
+      </div>
+    </div>
+    <div class="callout note"><span class="title">Next</span><p>Go to <a href="week2-tokenization.html">Week 2 · Tokenization</a>. If a question here went wrong, reread its topic first: everything later builds on it.</p></div>
+  </section>
+</main>
+<script src="guide.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = window.G.fmt;
+
+  /* ---- MLP counter ---- */
+  function mlp() {
+    var dims = [Number($("mlp-x").value), Number($("mlp-h1").value), Number($("mlp-h2").value), Number($("mlp-o").value)];
+    var tb = $("mlp-table").querySelector("tbody");
+    var rows = "", total = 0;
+    for (var i = 0; i < 3; i++) {
+      var w = dims[i] * dims[i + 1], b = dims[i + 1];
+      total += w + b;
+      rows += "<tr><td class='mono'>w" + (i + 1) + "</td><td class='mono'>Linear(" + dims[i] + ", " + dims[i + 1] + ")</td><td class='r'>" + fmt(w, 0) + "</td><td class='r'>" + fmt(b, 0) + "</td><td class='r'>" + fmt(w + b, 0) + "</td></tr>";
+    }
+    rows += "<tr><td colspan='4'><strong>Total</strong></td><td class='r'><strong>" + fmt(total, 0) + "</strong></td></tr>";
+    tb.innerHTML = rows;
+  }
+  ["mlp-x", "mlp-h1", "mlp-h2", "mlp-o"].forEach(function (id) { $(id).addEventListener("input", mlp); });
+  mlp();
+
+  /* ---- softmax playground ---- */
+  var words = ["stunning", "boring", "long", "purple"];
+  var logits = [3.0, 1.5, 1.0, -1.0];
+  var sl = $("sm-sliders"), sel = $("sm-correct");
+  words.forEach(function (w, i) {
+    var lab = document.createElement("label");
+    lab.setAttribute("for", "sm-l" + i);
+    lab.innerHTML = "logit(<span class='mono'>" + w + "</span>) = <span id='sm-lv" + i + "' class='mono'>" + logits[i].toFixed(1) + "</span>" +
+      "<input type='range' id='sm-l" + i + "' min='-3' max='6' step='0.1' value='" + logits[i] + "'>";
+    sl.appendChild(lab);
+    var o = document.createElement("option"); o.value = i; o.textContent = w; sel.appendChild(o);
+  });
+  function softmax() {
+    var t = Number($("sm-temp").value);
+    $("sm-temp-v").textContent = t.toFixed(1);
+    var z = words.map(function (_, i) { var v = Number($("sm-l" + i).value); $("sm-lv" + i).textContent = v.toFixed(1); return v / t; });
+    var m = Math.max.apply(null, z);
+    var e = z.map(function (v) { return Math.exp(v - m); });
+    var s = e.reduce(function (a, b) { return a + b; }, 0);
+    var p = e.map(function (v) { return v / s; });
+    var c = Number(sel.value);
+    var html = "";
+    p.forEach(function (pi, i) {
+      html += "<div class='bar-row" + (i === c ? " correct" : "") + "'><span class='lbl'>" + words[i] + (i === c ? " ✓" : "") + "</span><div class='track'><div class='fill' style='width:" + (pi * 100).toFixed(1) + "%'></div></div><span class='val'>" + pi.toFixed(3) + "</span></div>";
+    });
+    $("sm-bars").innerHTML = html;
+    $("sm-loss").textContent = (-Math.log(p[c])).toFixed(3);
+  }
+  sl.addEventListener("input", softmax);
+  $("sm-temp").addEventListener("input", softmax);
+  sel.addEventListener("change", softmax);
+  softmax();
+
+  /* ---- gradient descent ---- */
+  var svgNS = "http://www.w3.org/2000/svg";
+  function gd() {
+    var lr = Number($("gd-lr").value), w = Number($("gd-w0").value), n = Number($("gd-steps").value), clip = $("gd-clip").checked;
+    $("gd-lr-v").textContent = lr.toFixed(2);
+    $("gd-w0-v").textContent = String(w).replace("-", "−");
+    $("gd-steps-v").textContent = n;
+    var L = function (x) { return (x - 3) * (x - 3) + 1; };
+    var X0 = -4, X1 = 10, Y0 = 0, Y1 = 50, px0 = 50, px1 = 540, py0 = 230, py1 = 15;
+    var sx = function (x) { return px0 + (x - X0) / (X1 - X0) * (px1 - px0); };
+    var sy = function (y) { return py0 - (Math.min(y, Y1) - Y0) / (Y1 - Y0) * (py0 - py1); };
+    var svg = $("gd-svg");
+    var parts = [];
+    parts.push("<line x1='" + px0 + "' y1='" + py0 + "' x2='" + px1 + "' y2='" + py0 + "' class='st-muted' stroke-width='1'/>");
+    [-4, -2, 0, 2, 4, 6, 8, 10].forEach(function (t) {
+      parts.push("<text x='" + sx(t) + "' y='" + (py0 + 16) + "' text-anchor='middle' class='sm muted'>" + String(t).replace("-", "−") + "</text>");
+    });
+    parts.push("<text x='" + px1 + "' y='" + (py0 + 34) + "' text-anchor='end' class='sm muted'>w</text>");
+    parts.push("<text x='" + (sx(3)) + "' y='" + (sy(1) + 18) + "' text-anchor='middle' class='sm muted'>minimum (w = 3)</text>");
+    var d = "";
+    for (var x = X0; x <= X1 + 1e-9; x += 0.1) d += (d ? " L" : "M") + sx(x).toFixed(1) + "," + sy(L(x)).toFixed(1);
+    parts.push("<path d='" + d + "' style='fill:none;stroke:var(--muted);stroke-width:2'/>");
+    var pts = [w], diverged = false;
+    for (var i = 0; i < n; i++) {
+      var g = 2 * (w - 3);
+      if (clip) g = Math.max(-2, Math.min(2, g));
+      w = w - lr * g;
+      pts.push(w);
+      if (Math.abs(w - 3) > 1e6) { diverged = true; break; }
+    }
+    var path = "";
+    pts.forEach(function (p, k) {
+      var cx = Math.max(X0, Math.min(X1, p));
+      path += (k ? " L" : "M") + sx(cx).toFixed(1) + "," + sy(L(cx)).toFixed(1);
+    });
+    parts.push("<path d='" + path + "' style='fill:none;stroke:var(--accent);stroke-width:1.6' stroke-dasharray='4 3'/>");
+    pts.forEach(function (p, k) {
+      var cx = Math.max(X0, Math.min(X1, p));
+      var off = p < X0 || p > X1;
+      parts.push("<circle cx='" + sx(cx).toFixed(1) + "' cy='" + sy(L(cx)).toFixed(1) + "' r='" + (k === 0 ? 6 : 4.5) + "' style='fill:" + (off ? "var(--trap)" : "var(--accent)") + ";stroke:var(--surface);stroke-width:2'/>");
+    });
+    svg.innerHTML = parts.join("");
+    var last = pts[pts.length - 1];
+    var factor = 1 - 2 * lr;
+    var msg;
+    if (clip) msg = "Clipping caps each step at η × 2 = " + (lr * 2).toFixed(2) + ", so far-away starts move slowly but safely. ";
+    else msg = "Each step multiplies the distance to the minimum by (1 − 2η) = " + factor.toFixed(2) + ". ";
+    if (diverged || Math.abs(last - 3) > 50) msg += "The steps grow: the loss diverges (in real training it becomes inf/NaN).";
+    else if (!clip && Math.abs(factor) >= 1) msg += Math.abs(factor) === 1 ? "The point bounces between two sides for ever." : "The steps grow: the loss diverges (in real training it becomes inf/NaN).";
+    else if (!clip && factor < 0) msg += "It overshoots and zig-zags, but still converges. After " + n + " steps w = " + last.toFixed(3) + ", L = " + L(last).toFixed(3) + ".";
+    else msg += "After " + n + " steps w = " + last.toFixed(3) + ", L = " + L(last).toFixed(3) + ".";
+    $("gd-msg").textContent = msg;
+  }
+  ["gd-lr", "gd-w0", "gd-steps", "gd-clip"].forEach(function (id) { $(id).addEventListener("input", gd); });
+  gd();
+
+  /* ---- attention heatmap ---- */
+  var toks = ["the", "movie", "was", "stunning"];
+  var S = [
+    [2.0, 1.0, 0.2, 0.1],
+    [0.8, 2.2, 0.5, 1.4],
+    [0.3, 1.2, 1.5, 0.9],
+    [0.2, 2.6, 0.7, 1.8]
+  ];
+  var selRow = 3;
+  function att() {
+    var causal = $("att-causal").checked, t = Number($("att-temp").value);
+    $("att-temp-v").textContent = t.toFixed(1);
+    var html = "<thead><tr><th></th>" + toks.map(function (k) { return "<th>" + k + "</th>"; }).join("") + "</tr></thead><tbody>";
+    var rowW = [];
+    for (var i = 0; i < 4; i++) {
+      var z = S[i].map(function (v, j) { return causal && j > i ? -Infinity : v / t; });
+      var m = Math.max.apply(null, z);
+      var e = z.map(function (v) { return v === -Infinity ? 0 : Math.exp(v - m); });
+      var s = e.reduce(function (a, b) { return a + b; }, 0);
+      var a = e.map(function (v) { return v / s; });
+      rowW.push(a);
+      html += "<tr data-row='" + i + "'><th class='row'>" + toks[i] + "</th>";
+      for (var j = 0; j < 4; j++) {
+        var masked = causal && j > i;
+        var w = a[j];
+        var cls = (w > 0.5 ? "light-text" : "dark-text") + (i === selRow ? " sel" : "");
+        html += "<td class='" + cls + "' data-row='" + i + "'><div class='bg" + (masked ? " masked" : "") + "' style='opacity:" + (masked ? 1 : (0.08 + 0.92 * w)).toFixed(2) + "'></div><span>" + (masked ? "−∞→0" : w.toFixed(2)) + "</span></td>";
+      }
+      html += "</tr>";
+    }
+    html += "</tbody>";
+    $("att-table").innerHTML = html;
+    var r = rowW[selRow];
+    var best = 0; r.forEach(function (v, j) { if (v > r[best]) best = j; });
+    $("att-explain").innerHTML = "<strong>" + toks[selRow] + "</strong> builds its new vector as " +
+      r.map(function (v, j) { return v.toFixed(2) + "·v(" + toks[j] + ")"; }).join(" + ") +
+      ". It reads mostly from <strong>" + toks[best] + "</strong>. Each row sums to 1." + (causal ? " With the causal mask a token only reads itself and earlier tokens, so the first row is all on <em>the</em>." : "");
+  }
+  $("att-table").addEventListener("click", function (ev) {
+    var cell = ev.target.closest("[data-row]");
+    if (!cell) return;
+    selRow = Number(cell.getAttribute("data-row"));
+    att();
+  });
+  $("att-causal").addEventListener("input", att);
+  $("att-temp").addEventListener("input", att);
+  att();
+})();
+</script>
+<script>
+(function () {
+  "use strict";
+  /* ---- Linear layer calculator (topic 0.2) ---- */
+  var $ = function (id) { return document.getElementById(id); };
+  var acts = {
+    relu: function (z) { return Math.max(0, z); },
+    sigmoid: function (z) { return 1 / (1 + Math.exp(-z)); },
+    tanh: function (z) { return Math.tanh(z); },
+    none: function (z) { return z; }
+  };
+  var names = { relu: "ReLU", sigmoid: "sigmoid", tanh: "tanh", none: "identity" };
+  function num(id) { var v = Number($(id).value); return isFinite(v) ? v : 0; }
+  function f(v) { var r = Math.round(v * 1000) / 1000; return (r < 0 ? "−" + Math.abs(r) : String(r)); }
+  function p(v) { return v < 0 ? "(" + f(v) + ")" : f(v); }
+  function lin() {
+    var x = [num("lin-x1"), num("lin-x2"), num("lin-x3")];
+    var a = $("lin-act").value, s = acts[a];
+    var lines = [];
+    [1, 2].forEach(function (j) {
+      var w = [num("lin-w" + j + "1"), num("lin-w" + j + "2"), num("lin-w" + j + "3")], b = num("lin-b" + j);
+      var z = w[0] * x[0] + w[1] * x[1] + w[2] * x[2] + b, y = s(z);
+      $("lin-z" + j).textContent = f(z);
+      $("lin-y" + j).textContent = f(y);
+      $("lin-y" + j).classList.toggle("on", y !== 0);
+      lines.push("z" + j + " = " + p(w[0]) + "×" + p(x[0]) + " + " + p(w[1]) + "×" + p(x[1]) + " + " + p(w[2]) + "×" + p(x[2]) + " + " + p(b) + " = " + f(z) +
+        "    y" + j + " = " + names[a] + "(" + f(z) + ") = " + f(y));
+    });
+    lines.push("parameters: W has 2×3 = 6 weights, b has 2 biases → 8");
+    $("lin-work").textContent = lines.join("\n");
+  }
+  ["lin-x1", "lin-x2", "lin-x3", "lin-w11", "lin-w12", "lin-w13", "lin-w21", "lin-w22", "lin-w23", "lin-b1", "lin-b2", "lin-act"].forEach(function (id) {
+    $(id).addEventListener("input", lin);
+  });
+  lin();
+})();
+</script>
+</body>
+</html>

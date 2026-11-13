@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Week 1 Datasets</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="guide.css">
+<style>
+  .sim-steps { display: flex; flex-direction: column; gap: 0.3rem; }
+  .sim-step { display: flex; gap: 0.5rem; align-items: baseline; font-family: var(--font-mono); font-size: 0.85rem; }
+  .sim-step .n { color: var(--muted); flex: none; }
+  .sim-step code { background: transparent; padding: 0; overflow-wrap: anywhere; }
+  .sim-ops { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .sim-ops button { font-family: var(--font-mono); font-size: 0.78rem; }
+  .readout.err { background: var(--bad-soft); color: var(--fg); }
+  .typechip { font-family: var(--font-mono); font-size: 0.78rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--accent-soft); }
+</style>
+</head>
+<body data-page="w1">
+<main>
+  <header class="page-head">
+    <p class="eyebrow">Block 1 · 35 min · Week 1</p>
+    <h1>The Hugging Face ecosystem and the Datasets library</h1>
+    <p class="lede">Week 1 questions are pure API recall: what <code>load_dataset</code> returns, and how many rows and columns are left after <code>select</code>, <code>filter</code>, <code>map</code> and <code>concatenate_datasets</code>. Learn the object types and the counting rules.</p>
+    <div class="chips">
+      <span class="chip">lecture-1 p18–33</span>
+      <span class="chip">Datasets notebook</span>
+      <span class="chip">Template T6</span>
+      <span class="chip acc">0 marks in 2026, 6–14 marks before</span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="On this page">
+    <h2>On this page</h2>
+    <ol>
+      <li><a href="#hub">The Hub and the libraries</a></li>
+      <li><a href="#data">Datasets for NLP</a></li>
+      <li><a href="#load">load_dataset and split strings</a></li>
+      <li><a href="#access">Accessing rows, columns and features</a></li>
+      <li><a href="#ops">filter, map, select and friends</a></li>
+      <li><a href="#combine">concatenate and interleave</a></li>
+      <li><a href="#big">Streaming, saving and local files</a></li>
+      <li><a href="#sim">Row and column simulator</a></li>
+      <li><a href="#practice">Practice</a></li>
+    </ol>
+  </nav>
+
+  <section class="topic" id="hub">
+    <h2><span class="num">1.1</span>The Hugging Face Hub and the libraries</h2>
+    <p><span class="k">Intuition</span>Hugging Face is two things: the <strong>Hub</strong>, a website that hosts datasets, models and Spaces (demo apps), and a set of Python <strong>libraries</strong> that each handle one stage of the NLP pipeline. "Hugging Face does the heavy lifting" (lecture-1 p17).</p>
+    <figure class="fig wide">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 760 250" role="img" aria-label="The Hub holds datasets, models and Spaces. The datasets library pulls datasets; tokenizers learns vocabularies; transformers loads and trains models; evaluate scores them; accelerate, optimum, peft and bitsandbytes speed up and shrink training.">
+          <defs><marker id="w1a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-fg"/></marker></defs>
+          <rect x="20" y="30" width="200" height="190" rx="12" class="f-soft st-acc" stroke-width="1.4"/>
+          <text x="120" y="56" text-anchor="middle" class="b">Hugging Face Hub</text>
+          <rect x="44" y="72" width="152" height="36" rx="7" class="f-surf"/>
+          <text x="120" y="95" text-anchor="middle" class="sm">Datasets · 150k+</text>
+          <rect x="44" y="118" width="152" height="36" rx="7" class="f-surf"/>
+          <text x="120" y="141" text-anchor="middle" class="sm">Models · 350k+</text>
+          <rect x="44" y="164" width="152" height="36" rx="7" class="f-surf"/>
+          <text x="120" y="187" text-anchor="middle" class="sm">Spaces (apps)</text>
+          <g class="st-fg" stroke-width="1.3" fill="none">
+            <line x1="198" y1="90" x2="290" y2="70" marker-end="url(#w1a)"/>
+            <line x1="198" y1="136" x2="290" y2="160" marker-end="url(#w1a)"/>
+          </g>
+          <text x="244" y="70" text-anchor="middle" class="sm muted">download</text>
+          <rect x="296" y="46" width="136" height="44" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+          <text x="364" y="66" text-anchor="middle" class="mono sm b">datasets</text>
+          <text x="364" y="82" text-anchor="middle" class="sm muted">load, slice, map</text>
+          <rect x="452" y="46" width="136" height="44" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+          <text x="520" y="66" text-anchor="middle" class="mono sm b">tokenizers</text>
+          <text x="520" y="82" text-anchor="middle" class="sm muted">learn vocab, encode</text>
+          <rect x="296" y="138" width="136" height="44" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+          <text x="364" y="158" text-anchor="middle" class="mono sm b">transformers</text>
+          <text x="364" y="174" text-anchor="middle" class="sm muted">models, Trainer</text>
+          <rect x="452" y="138" width="136" height="44" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+          <text x="520" y="158" text-anchor="middle" class="mono sm b">evaluate</text>
+          <text x="520" y="174" text-anchor="middle" class="sm muted">metrics</text>
+          <g class="st-fg" stroke-width="1.3" fill="none">
+            <line x1="432" y1="68" x2="450" y2="68" marker-end="url(#w1a)"/>
+            <line x1="520" y1="90" x2="380" y2="136" marker-end="url(#w1a)"/>
+            <line x1="432" y1="160" x2="450" y2="160" marker-end="url(#w1a)"/>
+          </g>
+          <rect x="612" y="30" width="132" height="190" rx="10" class="f-surf2"/>
+          <text x="678" y="52" text-anchor="middle" class="sm b">Speed and size</text>
+          <text x="678" y="82" text-anchor="middle" class="mono sm">accelerate</text>
+          <text x="678" y="98" text-anchor="middle" class="sm muted">multi-GPU</text>
+          <text x="678" y="124" text-anchor="middle" class="mono sm">optimum</text>
+          <text x="678" y="140" text-anchor="middle" class="sm muted">hardware opt.</text>
+          <text x="678" y="166" text-anchor="middle" class="mono sm">peft</text>
+          <text x="678" y="182" text-anchor="middle" class="sm muted">LoRA (week 4)</text>
+          <text x="678" y="206" text-anchor="middle" class="mono sm">bitsandbytes</text>
+          <text x="364" y="216" text-anchor="middle" class="sm muted">Week 1 → Week 2 → Weeks 3–4</text>
+        </svg>
+      </div>
+      <figcaption>The Hub hosts the files; each library handles one stage. Counts are the ones on the course slide (lecture-1 p18) and keep growing.</figcaption>
+    </figure>
+    <div class="callout exam"><span class="title">Exam angle</span><p>"Which library trains a new tokenizer?" → <code>tokenizers</code>. "Which adds LoRA adapters?" → <code>peft</code>. "Which handles 8-bit/4-bit loading?" → <code>bitsandbytes</code>.</p></div>
+    <p class="src">lecture-1 p17–19, p25–27</p>
+  </section>
+
+  <section class="topic" id="data">
+    <h2><span class="num">1.2</span>Datasets for NLP</h2>
+    <p><span class="k">Two kinds</span><strong>Task-specific datasets</strong> are labelled, with thousands to millions of words: IMDB and Amazon reviews for sentiment, plus translation, NER, question answering, entailment and summarisation sets (p30). <strong>Pre-training datasets</strong> are raw text with billions to trillions of tokens, and have grown about 2000× in a decade (p31).</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 600 300" role="img" aria-label="Pre-training dataset sizes on a log scale: BookCorpus 5 GB in 2015, Wikipedia 21 GB, WebText 40 GB in 2019, RealNews 110 GB, C4 and The Pile about 800 GB in 2020, ROOTS 1.6 TB, Falcon 2.6 TB in 2023, RedPajama 5 TB, DOLMA 11 TB in 2024.">
+          <g class="st-line" stroke-width="1">
+            <line x1="150" y1="20" x2="150" y2="262"/><line x1="257" y1="20" x2="257" y2="262"/><line x1="364" y1="20" x2="364" y2="262"/><line x1="471" y1="20" x2="471" y2="262"/><line x1="578" y1="20" x2="578" y2="262"/>
+          </g>
+          <g>
+            <text x="150" y="280" text-anchor="middle" class="sm muted">1 GB</text>
+            <text x="257" y="280" text-anchor="middle" class="sm muted">10 GB</text>
+            <text x="364" y="280" text-anchor="middle" class="sm muted">100 GB</text>
+            <text x="471" y="280" text-anchor="middle" class="sm muted">1 TB</text>
+            <text x="578" y="280" text-anchor="middle" class="sm muted">10 TB</text>
+            <text x="364" y="296" text-anchor="middle" class="sm muted">size (log scale)</text>
+          </g>
+          <g id="w1-pretrain-bars"></g>
+          <g class="sm">
+            <text x="142" y="38" text-anchor="end" class="sm">BookCorpus ’15</text>
+            <text x="142" y="64" text-anchor="end" class="sm">Wikipedia</text>
+            <text x="142" y="90" text-anchor="end" class="sm">WebText ’19</text>
+            <text x="142" y="116" text-anchor="end" class="sm">RealNews</text>
+            <text x="142" y="142" text-anchor="end" class="sm">The Pile ’20</text>
+            <text x="142" y="168" text-anchor="end" class="sm">ROOTS</text>
+            <text x="142" y="194" text-anchor="end" class="sm">Falcon ’23</text>
+            <text x="142" y="220" text-anchor="end" class="sm">RedPajama</text>
+            <text x="142" y="246" text-anchor="end" class="sm">DOLMA ’24</text>
+          </g>
+          <g>
+            <rect x="150" y="26" width="75" height="16" rx="3" class="f-s1"/><text x="231" y="38" class="sm mono">5 GB</text>
+            <rect x="150" y="52" width="141" height="16" rx="3" class="f-s1"/><text x="297" y="64" class="sm mono">21 GB</text>
+            <rect x="150" y="78" width="171" height="16" rx="3" class="f-s1"/><text x="327" y="90" class="sm mono">40 GB (closed)</text>
+            <rect x="150" y="104" width="218" height="16" rx="3" class="f-s1"/><text x="374" y="116" class="sm mono">110 GB</text>
+            <rect x="150" y="130" width="311" height="16" rx="3" class="f-s1"/><text x="467" y="142" class="sm mono">800 GB (C4 similar)</text>
+            <rect x="150" y="156" width="343" height="16" rx="3" class="f-s1"/><text x="499" y="168" class="sm mono">1.6 TB</text>
+            <rect x="150" y="182" width="365" height="16" rx="3" class="f-s1"/><text x="521" y="194" class="sm mono">2.6 TB</text>
+            <rect x="150" y="208" width="396" height="16" rx="3" class="f-s1"/><text x="552" y="220" class="sm mono">5 TB</text>
+            <rect x="150" y="234" width="432" height="16" rx="3" class="f-s1"/>
+            <text x="576" y="246" text-anchor="end" class="sm mono" style="fill:#fff">11 TB</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>Pre-training corpora on a log scale, read off lecture-1 p31. Each step right is ten times more text.</figcaption>
+    </figure>
+    <p><span class="k">Why a library</span>Datasets come in many formats (CSV, JSON, Parquet, Arrow, SQL, WebDataset). The <code>datasets</code> library gives one call signature for all of them, caches downloads in a <strong>memory-mapped Arrow</strong> format that uses little RAM, and can <strong>stream</strong> samples when the data does not fit (p32; notebook cells 4–16).</p>
+    <p class="src">lecture-1 p29–33</p>
+  </section>
+
+  <section class="topic" id="load">
+    <h2><span class="num">1.3</span><code>load_dataset</code> and split strings</h2>
+    <p><span class="k">Rule</span>Without <code>split=</code> you get a <strong>DatasetDict</strong> (a dictionary of splits). With <code>split=</code> you get a single <strong>Dataset</strong> (a table). With <code>streaming=True</code> you get an <strong>IterableDataset</strong>.</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 600 220" role="img" aria-label="load_dataset of stanfordnlp/imdb returns a DatasetDict with three Dataset splits: train with 25,000 rows, test with 25,000 rows and unsupervised with 50,000 rows; each has the columns text and label.">
+          <defs><marker id="w1b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-fg"/></marker></defs>
+          <rect x="20" y="80" width="190" height="56" rx="9" class="f-soft st-acc" stroke-width="1.4"/>
+          <text x="115" y="104" text-anchor="middle" class="b mono sm">DatasetDict</text>
+          <text x="115" y="122" text-anchor="middle" class="sm muted">load_dataset("stanfordnlp/imdb")</text>
+          <g class="st-fg" stroke-width="1.3" fill="none">
+            <path d="M210,100 C250,100 250,46 290,46" marker-end="url(#w1b)"/>
+            <line x1="210" y1="108" x2="290" y2="108" marker-end="url(#w1b)"/>
+            <path d="M210,116 C250,116 250,170 290,170" marker-end="url(#w1b)"/>
+          </g>
+          <text x="250" y="40" text-anchor="middle" class="sm mono">["train"]</text>
+          <rect x="296" y="24" width="280" height="44" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+          <text x="310" y="44" class="mono sm b">Dataset · train</text>
+          <text x="310" y="60" class="mono sm">features ['text','label'] · num_rows 25,000</text>
+          <rect x="296" y="86" width="280" height="44" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+          <text x="310" y="106" class="mono sm b">Dataset · test</text>
+          <text x="310" y="122" class="mono sm">features ['text','label'] · num_rows 25,000</text>
+          <rect x="296" y="148" width="280" height="44" rx="8" class="f-surf st-muted" stroke-width="1.2"/>
+          <text x="310" y="168" class="mono sm b">Dataset · unsupervised</text>
+          <text x="310" y="184" class="mono sm">features ['text','label'] · num_rows 50,000</text>
+          <text x="436" y="212" text-anchor="middle" class="sm muted">a Dataset is a table: rows × columns (features)</text>
+        </svg>
+      </div>
+      <figcaption>The IMDB call from the course notebook. Index a DatasetDict by split name to get a Dataset; <code>imdb.pop("unsupervised")</code> removes a split.</figcaption>
+    </figure>
+<pre class="code"><code>load_dataset("stanfordnlp/imdb")                        <span class="c"># DatasetDict: train 25k, test 25k, unsupervised 50k</span>
+load_dataset("stanfordnlp/imdb", split="train")         <span class="c"># Dataset, 25,000 rows</span>
+load_dataset("stanfordnlp/imdb", split="train[0:10000]")<span class="c"># Dataset, rows 0..9999 → 10,000</span>
+load_dataset("stanfordnlp/imdb", split="train[:25%]")   <span class="c"># Dataset, first 25% → 6,250</span>
+load_dataset("stanfordnlp/imdb", split="train+test")    <span class="c"># Dataset, 50,000 (splits joined, no split names left)</span>
+load_dataset("wmt/wmt14", name="hi-en")                 <span class="c"># a configuration (sub-dataset): train 32,863 / validation 520 / test 2,507</span>
+load_dataset("glue", "mrpc", split="train")             <span class="c"># 3,668 rows: sentence1, sentence2, label, idx</span>
+get_dataset_config_names("wmt/wmt14")                   <span class="c"># ['cs-en','de-en','fr-en','hi-en','ru-en']</span>
+get_dataset_split_names("wmt/wmt14", "hi-en")           <span class="c"># ['train','validation','test']</span></code></pre>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T6: slicing happens at load time, before anything else. "train[:25%]" of 25,000 rows is 6,250. The most common <code>load_dataset</code> arguments are <code>path, name, split, revision, streaming</code>.</p></div>
+    <p class="src">Datasets notebook cells 18–31, 63–74</p>
+  </section>
+
+  <section class="topic" id="access">
+    <h2><span class="num">1.4</span>Accessing rows, columns and features</h2>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Expression</th><th>Returns</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">ds["train"][1000]</td><td>a <strong>dict</strong> for one row: <code>{'text': '…', 'label': 0}</code></td></tr>
+          <tr><td class="mono">ds["train"][:3]</td><td>a dict of lists (3 values per column)</td></tr>
+          <tr><td class="mono">ds["train"]["text"]</td><td>the whole column as a list</td></tr>
+          <tr><td class="mono">ds["train"].select([1000])</td><td>a <strong>Dataset</strong> with 1 row (pass an iterable of indices)</td></tr>
+          <tr><td class="mono">ds["train"].select(range(0,100,2))</td><td>a Dataset with the 50 even-indexed rows</td></tr>
+          <tr><td class="mono">ds["train"].features</td><td>the column types, e.g. <code>{'text': Value('string'), 'label': ClassLabel(names=['neg','pos'])}</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><span class="k">Features</span>Features define each column's type: <code>Value</code> (string, int32, …), <code>ClassLabel</code> (integer labels with names), <code>Translation</code> (WMT14 hi-en), and <code>Image</code>, <code>Audio</code>, <code>Sequence</code>, <code>Array2D</code>. MRPC has four features: two string <code>Value</code>s, a <code>ClassLabel</code> (not_equivalent / equivalent) and an int32 <code>idx</code>.</p>
+    <div class="callout trap"><span class="title">Trap</span><p><code>len(range(a, b, step))</code> is <code>ceil((b − a)/step)</code>: <code>range(0, 1000, 2)</code> has 500 indices, <code>range(0, 1000, 3)</code> has 334. Indexing gives a dict; <code>select</code> gives a Dataset.</p></div>
+    <p class="src">Datasets notebook cells 55–60, 75–88</p>
+  </section>
+
+  <section class="topic" id="ops">
+    <h2><span class="num">1.5</span><code>filter</code>, <code>map</code>, <code>select</code> and friends</h2>
+    <p><span class="k">Rule</span>Called on a DatasetDict, these methods run on <strong>every split</strong>. They return a new object and never change the original.</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Method</th><th>Rows</th><th>Columns</th><th>Course example</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">filter(fn)</td><td>keeps rows where fn is True</td><td>same</td><td>reviews with ≥ 100 words: train 25,000 → 22,074</td></tr>
+          <tr><td class="mono">map(fn)</td><td>same</td><td>fn's returned keys are added or overwritten</td><td>prefix "IMDB:" to every text: 25,000 rows, still text and label</td></tr>
+          <tr><td class="mono">map(fn, batched=True)</td><td>can change, if fn returns lists of a new length</td><td>as returned</td><td>chunking tokens into blocks (weeks 3–4)</td></tr>
+          <tr><td class="mono">select(indices)</td><td>len(indices)</td><td>same</td><td><code>select(range(0,100,2))</code> → 50</td></tr>
+          <tr><td class="mono">train_test_split(test_size=0.2)</td><td>split into a new DatasetDict (shuffled)</td><td>same</td><td>25,000 → train 20,000 / test 5,000</td></tr>
+          <tr><td class="mono">remove_columns / rename_column</td><td>same</td><td>one fewer / renamed</td><td>tidy-up before training <span class="beyond">Beyond the course</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+<pre class="code"><code>def add_prefix(example):
+    example["text"] = "IMDB:" + example["text"]
+    return example
+imdb_prefixed = imdb_dataset.map(add_prefix)                <span class="c"># rows unchanged</span>
+
+imdb_filtered = imdb_dataset.filter(
+    lambda ex: len(ex["text"].split(" ")) &gt;= 100)          <span class="c"># train 22,074 · test 21,909</span>
+
+with_len = ds.map(lambda ex: {"n_words": len(ex["text"].split())})   <span class="c"># + one column</span></code></pre>
+    <div class="callout exam"><span class="title">Exam angle</span><p>T6: a <code>map</code> that returns a dict <strong>adds a column and keeps the rows</strong>. A <code>filter</code> question gives you the fraction that passes: 25% of 25,000 then 60% pass → 3,750.</p></div>
+    <p class="src">Datasets notebook cells 89–109</p>
+  </section>
+
+  <section class="topic" id="combine">
+    <h2><span class="num">1.6</span>Combining datasets: concatenate and interleave</h2>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 620 230" role="img" aria-label="concatenate_datasets stacks IMDB's 50,000 rows on top of Rotten Tomatoes' 10,662 rows to make 60,662 rows. interleave_datasets with probabilities 0.6 and 0.4 draws rows from each source at random and stops when the smaller one runs out, giving 26,876 rows.">
+          <text x="150" y="20" text-anchor="middle" class="b">concatenate_datasets</text>
+          <rect x="60" y="34" width="180" height="100" rx="6" class="f-s1"/>
+          <text x="150" y="88" text-anchor="middle" class="sm b" style="fill:#fff">IMDB 50,000</text>
+          <rect x="60" y="136" width="180" height="22" rx="4" class="f-s2"/>
+          <text x="150" y="152" text-anchor="middle" class="sm b" style="fill:#fff">RT 10,662</text>
+          <text x="150" y="182" text-anchor="middle" class="mono sm">= 60,662 rows</text>
+          <text x="150" y="200" text-anchor="middle" class="sm muted">same features: text, label</text>
+
+          <text x="460" y="20" text-anchor="middle" class="b">interleave_datasets</text>
+          <g id="w1-inter"></g>
+          <text x="460" y="182" text-anchor="middle" class="mono sm">probabilities=[0.6, 0.4] → 26,876</text>
+          <text x="460" y="200" text-anchor="middle" class="sm muted">stops when RT runs out (first_exhausted)</text>
+        </svg>
+      </div>
+      <figcaption>Concatenation stacks every row. Interleaving mixes rows by probability and, by default, stops as soon as one source is exhausted, so it keeps far fewer rows than the sum (course notebook cells 114–127).</figcaption>
+    </figure>
+<pre class="code"><code>imdb_whole = load_dataset("stanfordnlp/imdb", split="train+test")       <span class="c"># 50,000</span>
+rt_whole   = load_dataset("cornell-movie-review-data/rotten_tomatoes", split="all")  <span class="c"># 10,662</span>
+concat = datasets.concatenate_datasets([imdb_whole, rt_whole], axis=0)  <span class="c"># 60,662</span>
+inter  = interleave_datasets([imdb_whole, rt_whole], probabilities=[0.6, 0.4])  <span class="c"># 26,876</span></code></pre>
+    <div class="callout trap"><span class="title">Trap</span><p><code>concatenate_datasets</code> takes a list of <strong>Dataset</strong> objects with the <strong>same features</strong>. Passing whole DatasetDicts raises an error; pick splits first (<code>[ds1["train"], ds2["train"]]</code>). Mismatched column names must be renamed first. The notebook's wording is "same features and same number of splits".</p></div>
+    <p class="src">Datasets notebook cells 110–127; disputed keys 2024T3-Q8, 2025T1-Q12 in ANALYSIS.md</p>
+  </section>
+
+  <section class="topic" id="big">
+    <h2><span class="num">1.7</span>Streaming, saving and local files</h2>
+    <div class="grid-2">
+      <div class="stack">
+        <h3>Streaming</h3>
+        <p><code>load_dataset(..., streaming=True)</code> returns an <strong>IterableDataset</strong>: it shows <code>n_shards</code>, not <code>num_rows</code>, writes nothing to disk, and you loop over it. <code>map</code> and <code>filter</code> run on the fly as you iterate. Use it for datasets of hundreds of GB.</p>
+      </div>
+      <div class="stack">
+        <h3>Saving and loading</h3>
+        <p><code>ds.save_to_disk(path)</code> writes Arrow files (one sub-folder per split); <code>load_from_disk(path)</code> reads them back with the same splits. <code>ds.to_csv(file)</code> exports CSV.</p>
+      </div>
+    </div>
+<pre class="code"><code>local = load_dataset("csv", data_files=["data/train.csv", "data/test.csv"])
+print(local)    <span class="c"># DatasetDict({ train: Dataset(num_rows: 25000) })  ← both files end up in ONE "train" split</span></code></pre>
+    <div class="callout note"><span class="title">Note</span><p>The course notebook passes a list of two files and gets a single <code>train</code> split with all 25,000 rows. To keep them separate, pass a dict: <code>data_files={"train": "data/train.csv", "test": "data/test.csv"}</code> <span class="beyond">Beyond the course</span>. All files must have the same columns.</p></div>
+    <p class="src">Datasets notebook cells 36–49, 128–134</p>
+  </section>
+
+  <section class="topic" id="sim">
+    <h2><span class="num">1.8</span>Row and column simulator</h2>
+    <div class="widget" id="sim-widget">
+      <h3>Predict, then press</h3>
+      <p class="hint">Pick a starting call, then add operations. Before each press, predict the type and row counts; the simulator follows the library's rules (the filter pass rate is yours to set, as the exam states it).</p>
+      <div class="controls">
+        <label for="sim-start">Start with
+          <select id="sim-start">
+            <option value="dd">load_dataset("stanfordnlp/imdb")</option>
+            <option value="train" selected>load_dataset("stanfordnlp/imdb", split="train[0:10000]")</option>
+            <option value="pct">load_dataset("stanfordnlp/imdb", split="train[:25%]")</option>
+            <option value="tt">load_dataset("stanfordnlp/imdb", split="train+test")</option>
+            <option value="mrpc">load_dataset("glue", "mrpc", split="train")</option>
+            <option value="stream">load_dataset("stanfordnlp/imdb", split="train", streaming=True)</option>
+          </select>
+        </label>
+        <label for="sim-pass">filter pass rate (%)<input type="number" id="sim-pass" value="60" min="0" max="100"></label>
+      </div>
+      <div class="sim-ops" id="sim-ops"></div>
+      <div class="out">
+        <div class="sim-steps" id="sim-steps"></div>
+        <p>Current object: <span class="typechip" id="sim-type">Dataset</span></p>
+        <div class="readout" id="sim-out"></div>
+        <div class="btn-row"><button type="button" class="btn" id="sim-undo">Undo last step</button><button type="button" class="btn" id="sim-reset">Reset</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic" id="practice">
+    <h2><span class="num">1.9</span>Practice</h2>
+    <div class="qset">
+      <p class="qscore"></p>
+
+      <div class="q" id="w1-q1" data-type="mcq" data-answer="c" data-marks="2">
+        <p class="q-stem">What does <code>load_dataset("stanfordnlp/imdb")</code> return?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="w1-q1" value="a"> A <code>Dataset</code> with 100,000 rows</label>
+          <label><input type="radio" name="w1-q1" value="b"> A pandas DataFrame</label>
+          <label><input type="radio" name="w1-q1" value="c"> A <code>DatasetDict</code> with the splits train, test and unsupervised</label>
+          <label><input type="radio" name="w1-q1" value="d"> An <code>IterableDataset</code></label>
+        </div>
+        <div class="q-explain" hidden><p>No <code>split=</code> → DatasetDict. IterableDataset needs <code>streaming=True</code>.</p></div>
+      </div>
+
+      <div class="q" id="w1-q2" data-type="sa" data-answer="600" data-tol="0" data-marks="3">
+        <p class="q-stem">A dataset's train split has 40,000 rows. You run <code>ds = load_dataset(path, split="train[:20%]")</code>, then <code>ds = ds.select(range(0, 8000, 4))</code>, then a <code>filter</code> that keeps 30% of the remaining rows. How many rows are left?</p>
+        <div class="q-explain" hidden><p>20% of 40,000 = 8,000 → <code>range(0, 8000, 4)</code> has 2,000 indices → 30% of 2,000 = <strong>600</strong>.</p></div>
+      </div>
+
+      <div class="q" id="w1-q3" data-type="mcq" data-answer="b" data-marks="2">
+        <p class="q-stem">A Dataset has 1,000 rows and the features <code>text</code> and <code>label</code>. After <code>ds = ds.map(lambda ex: {"n_chars": len(ex["text"])})</code>, what is its shape?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="w1-q3" value="a"> 1,000 rows, 2 columns</label>
+          <label><input type="radio" name="w1-q3" value="b"> 1,000 rows, 3 columns</label>
+          <label><input type="radio" name="w1-q3" value="c"> 1 row, 3 columns</label>
+          <label><input type="radio" name="w1-q3" value="d"> It raises an error because <code>map</code> must return the whole example</label>
+        </div>
+        <div class="q-explain" hidden><p>The returned dict's keys are merged into each row: a new column, the same rows.</p></div>
+      </div>
+
+      <div class="q" id="w1-q4" data-type="msq" data-answer="a,b,d" data-marks="3">
+        <p class="q-stem">About <code>datasets.concatenate_datasets([d1, d2])</code> along rows, select all true statements.</p>
+        <div class="q-opts">
+          <label><input type="checkbox" value="a"> d1 and d2 must be <code>Dataset</code> objects, not <code>DatasetDict</code>s.</label>
+          <label><input type="checkbox" value="b"> d1 and d2 must have the same features (column names and types).</label>
+          <label><input type="checkbox" value="c"> d1 and d2 must have the same number of rows.</label>
+          <label><input type="checkbox" value="d"> The result has len(d1) + len(d2) rows.</label>
+        </div>
+        <div class="q-explain" hidden><p>Row-wise concatenation stacks tables, so their columns must match, not their lengths. DatasetDicts raise an error: pick a split first.</p></div>
+      </div>
+
+      <div class="q" id="w1-q5" data-type="msq" data-answer="a,c,d" data-marks="3">
+        <p class="q-stem"><code>ds = load_dataset("stanfordnlp/imdb", split="train", streaming=True)</code>. Select all true statements.</p>
+        <div class="q-opts">
+          <label><input type="checkbox" value="a"> <code>ds</code> is an <code>IterableDataset</code>.</label>
+          <label><input type="checkbox" value="b"> <code>print(ds)</code> shows <code>num_rows: 25000</code>.</label>
+          <label><input type="checkbox" value="c"> Samples are read as you iterate, without writing the dataset to local disk.</label>
+          <label><input type="checkbox" value="d"> <code>ds.map(fn)</code> is applied on the fly while iterating.</label>
+        </div>
+        <div class="q-explain" hidden><p>A streamed dataset prints <code>n_shards</code>, not <code>num_rows</code> (notebook cell 130). Map and filter work lazily.</p></div>
+      </div>
+
+      <div class="q" id="w1-q6" data-type="mcq" data-answer="d" data-marks="2">
+        <p class="q-stem">Which expression returns a <code>Dataset</code> object holding exactly one row?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="w1-q6" value="a"> <code>ds["train"][5]</code></label>
+          <label><input type="radio" name="w1-q6" value="b"> <code>ds["train"]["text"][5]</code></label>
+          <label><input type="radio" name="w1-q6" value="c"> <code>ds["train"][5:6]</code></label>
+          <label><input type="radio" name="w1-q6" value="d"> <code>ds["train"].select([5])</code></label>
+        </div>
+        <div class="q-explain" hidden><p>Indexing returns a dict (a), a string (b) or a dict of lists (c). Only <code>select</code> returns a Dataset.</p></div>
+      </div>
+
+      <div class="q" id="w1-q7" data-type="sa" data-answer="7500" data-tol="0" data-marks="2">
+        <p class="q-stem">A Dataset with 10,000 rows is split with <code>train_test_split(test_size=0.25)</code>. How many rows are in the new <code>train</code> split?</p>
+        <div class="q-explain" hidden><p>25% of 10,000 = 2,500 go to test; <strong>7,500</strong> stay in train. The result is a DatasetDict.</p></div>
+      </div>
+
+      <div class="q" id="w1-q8" data-type="mcq" data-answer="a" data-marks="2">
+        <p class="q-stem">With default settings, <code>interleave_datasets([big, small], probabilities=[0.7, 0.3])</code> stops building the new dataset when…</p>
+        <div class="q-opts">
+          <label><input type="radio" name="w1-q8" value="a"> one of the datasets runs out of samples (first_exhausted).</label>
+          <label><input type="radio" name="w1-q8" value="b"> every dataset has been fully used (all_exhausted).</label>
+          <label><input type="radio" name="w1-q8" value="c"> exactly len(big) + len(small) rows are drawn.</label>
+          <label><input type="radio" name="w1-q8" value="d"> 70% of big has been used.</label>
+        </div>
+        <div class="q-explain" hidden><p>The default <code>stopping_strategy</code> is <code>first_exhausted</code> (notebook cell 127). That is why IMDB + Rotten Tomatoes gave only 26,876 rows.</p></div>
+      </div>
+
+      <div class="q" id="w1-q9" data-type="msq" data-answer="a,b,c" data-marks="3">
+        <p class="q-stem">For <code>load_dataset("glue", "mrpc", split="train")</code>, select all true statements.</p>
+        <div class="q-opts">
+          <label><input type="checkbox" value="a"> <code>"mrpc"</code> is a configuration (sub-dataset) of <code>glue</code>.</label>
+          <label><input type="checkbox" value="b"> The <code>label</code> column is a <code>ClassLabel</code> feature with names.</label>
+          <label><input type="checkbox" value="c"> The result is a single <code>Dataset</code>, not a <code>DatasetDict</code>.</label>
+          <label><input type="checkbox" value="d"> <code>sentence1</code> is stored as a <code>ClassLabel</code>.</label>
+        </div>
+        <div class="q-explain" hidden><p>MRPC's features: sentence1 and sentence2 are <code>Value(string)</code>, label is <code>ClassLabel(['not_equivalent','equivalent'])</code>, idx is <code>Value(int32)</code>.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="guide.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = window.G.fmt;
+
+  /* interleave figure: a fixed illustrative draw of 12 rows */
+  (function () {
+    var g = $("w1-inter"), seq = "AABABAAABABA", html = "";
+    for (var i = 0; i < seq.length; i++) {
+      var y = 34 + i * 10.5;
+      html += "<rect x='380' y='" + y.toFixed(1) + "' width='160' height='8.5' rx='2' class='" + (seq[i] === "A" ? "f-s1" : "f-s2") + "'/>";
+    }
+    html += "<text x='560' y='44' class='sm'>IMDB</text><text x='560' y='62' class='sm'>RT</text>" +
+      "<rect x='548' y='35' width='9' height='9' class='f-s1'/><rect x='548' y='53' width='9' height='9' class='f-s2'/>";
+    g.innerHTML = html;
+  })();
+
+  /* ---- simulator ---- */
+  var RT = { rows: 10662, cols: ["text", "label"] };
+  var starts = {
+    dd: { kind: "DatasetDict", splits: { train: 25000, test: 25000, unsupervised: 50000 }, cols: ["text", "label"], code: 'ds = load_dataset("stanfordnlp/imdb")' },
+    train: { kind: "Dataset", rows: 10000, cols: ["text", "label"], code: 'ds = load_dataset("stanfordnlp/imdb", split="train[0:10000]")' },
+    pct: { kind: "Dataset", rows: 6250, cols: ["text", "label"], code: 'ds = load_dataset("stanfordnlp/imdb", split="train[:25%]")' },
+    tt: { kind: "Dataset", rows: 50000, cols: ["text", "label"], code: 'ds = load_dataset("stanfordnlp/imdb", split="train+test")' },
+    mrpc: { kind: "Dataset", rows: 3668, cols: ["sentence1", "sentence2", "label", "idx"], code: 'ds = load_dataset("glue", "mrpc", split="train")' },
+    stream: { kind: "IterableDataset", cols: ["text", "label"], code: 'ds = load_dataset("stanfordnlp/imdb", split="train", streaming=True)' }
+  };
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function rangeLen(a, b, s) { return Math.max(0, Math.ceil((b - a) / s)); }
+  function err(msg) { return { kind: "error", msg: msg }; }
+
+  var OPS = [
+    { label: 'ds = ds["train"]', apply: function (s) {
+      if (s.kind === "DatasetDict") return s.splits.train === undefined ? err('KeyError: "train"') : { kind: "Dataset", rows: s.splits.train, cols: s.cols };
+      if (s.kind === "Dataset") return err('KeyError: "Column train not in the dataset" (a Dataset is indexed by column name or row number, not split name)');
+      return err("An IterableDataset has no splits");
+    } },
+    { label: 'ds.pop("unsupervised")', apply: function (s) {
+      if (s.kind !== "DatasetDict") return err("Only a DatasetDict has split keys to pop");
+      if (s.splits.unsupervised === undefined) return err('KeyError: "unsupervised"');
+      var n = clone(s); delete n.splits.unsupervised; return n;
+    } },
+    { label: "ds = ds.select(range(0, 1000, 2))", apply: function (s) {
+      if (s.kind !== "Dataset") return err(s.kind === "DatasetDict" ? "AttributeError: a DatasetDict has no select(); pick a split first" : "select() is not available on an IterableDataset (use take/skip)");
+      var want = rangeLen(0, 1000, 2);
+      if (s.rows < 1000) return err("IndexError: indices go up to 998 but the dataset has only " + s.rows + " rows");
+      return { kind: "Dataset", rows: want, cols: s.cols };
+    } },
+    { label: "ds = ds.filter(fn)", apply: function (s) {
+      var p = Math.max(0, Math.min(100, Number($("sim-pass").value))) / 100;
+      var n = clone(s);
+      if (s.kind === "DatasetDict") { Object.keys(n.splits).forEach(function (k) { n.splits[k] = Math.round(n.splits[k] * p); }); return n; }
+      if (s.kind === "Dataset") { n.rows = Math.round(s.rows * p); return n; }
+      n.lazy = (n.lazy || 0) + 1; return n;
+    } },
+    { label: 'ds = ds.map(lambda ex: {"n_words": len(ex["text"].split())})', apply: function (s) {
+      if (s.cols.indexOf("text") < 0) return err('KeyError: "text" (this dataset has no text column)');
+      var n = clone(s); if (n.cols.indexOf("n_words") < 0) n.cols.push("n_words"); return n;
+    } },
+    { label: 'ds = ds.remove_columns("label")', apply: function (s) {
+      if (s.cols.indexOf("label") < 0) return err('ValueError: column "label" not in the dataset');
+      var n = clone(s); n.cols = n.cols.filter(function (c) { return c !== "label"; }); return n;
+    } },
+    { label: "ds = ds.train_test_split(test_size=0.2)", apply: function (s) {
+      if (s.kind !== "Dataset") return err(s.kind === "DatasetDict" ? "AttributeError: call it on one split, e.g. ds[\"train\"].train_test_split(...)" : "Not available on an IterableDataset");
+      var test = Math.ceil(0.2 * s.rows);
+      return { kind: "DatasetDict", splits: { train: s.rows - test, test: test }, cols: s.cols };
+    } },
+    { label: "ds = concatenate_datasets([ds, rotten_tomatoes_all])", apply: function (s) {
+      if (s.kind === "DatasetDict") return err("ValueError: concatenate_datasets expects Dataset objects; pass ds[\"train\"] etc., not a DatasetDict");
+      if (s.kind !== "Dataset") return err("Mixing an IterableDataset with a Dataset is not supported here");
+      if (s.cols.join(",") !== RT.cols.join(",")) return err("ValueError: features differ (" + s.cols.join(", ") + " vs text, label). Rename/remove columns first");
+      return { kind: "Dataset", rows: s.rows + RT.rows, cols: s.cols };
+    } }
+  ];
+
+  var history = [];
+  function current() {
+    var s = clone(starts[$("sim-start").value]);
+    for (var i = 0; i < history.length; i++) {
+      if (s.kind === "error") break;
+      s = OPS[history[i]].apply(s);
+    }
+    return s;
+  }
+  function repr(s) {
+    function d(rows, cols, pad) { return pad + "Dataset({\n" + pad + "    features: ['" + cols.join("', '") + "'],\n" + pad + "    num_rows: " + rows + "\n" + pad + "})"; }
+    if (s.kind === "Dataset") return d(s.rows, s.cols, "");
+    if (s.kind === "IterableDataset") return "IterableDataset({\n    features: ['" + s.cols.join("', '") + "'],\n    n_shards: 1\n})" + (s.lazy ? "\n# filter queued: applied lazily while you iterate" : "");
+    if (s.kind === "DatasetDict") return "DatasetDict({\n" + Object.keys(s.splits).map(function (k) { return "    " + k + ": " + d(s.splits[k], s.cols, "    ").trim(); }).join("\n") + "\n})";
+    return s.msg;
+  }
+  function render() {
+    var s = current();
+    var steps = "<div class='sim-step'><span class='n'>1</span><code>" + starts[$("sim-start").value].code.replace(/</g, "&lt;") + "</code></div>";
+    history.forEach(function (h, i) { steps += "<div class='sim-step'><span class='n'>" + (i + 2) + "</span><code>" + OPS[h].label.replace(/</g, "&lt;") + "</code></div>"; });
+    $("sim-steps").innerHTML = steps;
+    $("sim-type").textContent = s.kind === "error" ? "Error" : s.kind;
+    var out = $("sim-out");
+    out.className = "readout" + (s.kind === "error" ? " err" : "");
+    out.textContent = repr(s);
+    $("sim-undo").disabled = history.length === 0;
+  }
+  OPS.forEach(function (op, i) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "btn"; b.textContent = op.label;
+    b.addEventListener("click", function () { if (current().kind !== "error") { history.push(i); render(); } });
+    $("sim-ops").appendChild(b);
+  });
+  $("sim-start").addEventListener("change", function () { history = []; render(); });
+  $("sim-pass").addEventListener("input", render);
+  $("sim-undo").addEventListener("click", function () { history.pop(); render(); });
+  $("sim-reset").addEventListener("click", function () { history = []; render(); });
+  history = [2, 3];
+  render();
+})();
+</script>
+</body>
+</html>

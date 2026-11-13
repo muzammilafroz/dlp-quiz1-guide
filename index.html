@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quiz 1 Crash Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="guide.css">
+<style>
+  :root { --s4: #eda100; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --s4: #c98500; } }
+  :root[data-theme="dark"] { --s4: #c98500; }
+  .hero-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.6rem; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.1rem; }
+  .stat .v { font-family: var(--font-mono); font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 0.8rem; color: var(--muted); }
+  .progress { display: flex; flex-direction: column; gap: 0.4rem; }
+  .progress .row { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.9rem; flex-wrap: wrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: 0.85rem; }
+  .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .wk-chart { display: flex; flex-direction: column; gap: 0.45rem; }
+  .wk-row { display: grid; grid-template-columns: 4.6rem 1fr; gap: 0.6rem; align-items: center; }
+  .wk-row .p { font-family: var(--font-mono); font-size: 0.82rem; color: var(--fg-2); }
+  .wk-bar { display: flex; gap: 2px; height: 22px; }
+  .wk-bar div { height: 100%; position: relative; min-width: 0; }
+  .wk-bar div:first-child { border-radius: 4px 0 0 4px; }
+  .wk-bar div:last-child { border-radius: 0 4px 4px 0; }
+  .wk-bar div:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+  .wk-axis { display: grid; grid-template-columns: 4.6rem 1fr; gap: 0.6rem; font-family: var(--font-mono); font-size: 0.72rem; color: var(--muted); }
+  .wk-axis div:last-child { display: flex; justify-content: space-between; }
+  .tip { position: fixed; z-index: 20; pointer-events: none; background: var(--fg); color: var(--bg); font-size: 0.8rem; padding: 0.3rem 0.5rem; border-radius: 6px; font-family: var(--font-mono); }
+  .block .what p { color: var(--fg-2); font-size: 0.93rem; }
+  .block .what .done-when { font-size: 0.84rem; color: var(--muted); }
+  .cmd { font-family: var(--font-mono); font-size: 0.85rem; background: var(--code-bg); padding: 0.05rem 0.35rem; border-radius: 4px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main data-page="home">
+  <header class="page-head">
+    <p class="eyebrow">DLP Quiz 1 · Sun 15 Nov 2026 · Weeks 1–4</p>
+    <h1>Eight hours to Quiz 1</h1>
+    <p class="lede">A study order built from six past papers: the foundations first, then the weeks in order of how many marks they carry. Tick each block as you finish it; your ticks stay in this browser.</p>
+  </header>
+
+  <div class="hero-meta">
+    <div class="stat"><span class="v">50</span><span class="l">marks, 14–19 questions</span></div>
+    <div class="stat"><span class="v">0</span><span class="l">negative marking: answer everything</span></div>
+    <div class="stat"><span class="v">~3 of 5</span><span class="l">options correct in a typical MSQ</span></div>
+    <div class="stat"><span class="v">10⁹</span><span class="l">bytes in 1 GB for memory sums</span></div>
+  </div>
+
+  <section class="topic" id="plan">
+    <h2><span class="num">→</span>The plan</h2>
+    <div class="progress">
+      <div class="row"><span id="prog-text">0 of 7 blocks done</span><span id="prog-time" class="mono">7 h 20 min left</span></div>
+      <div class="meter" aria-hidden="true"><span id="prog-bar" style="width:0%"></span></div>
+    </div>
+    <div class="plan">
+      <p class="day">Session 1 · 2 h · Friday night or first thing Saturday</p>
+      <div class="block" data-min="60">
+        <input type="checkbox" id="b0" aria-label="Block 0 done">
+        <div class="what">
+          <h3><a href="foundations.html">Block 0 · Deep-learning foundations</a></h3>
+          <p>Linear layers and parameter counting, softmax and loss, gradient descent, Adam's memory, number formats, embeddings, attention and the transformer block. Week 1's recap of MLP, CNN, RNN and Transformer is here too.</p>
+          <p class="done-when">Done when: 8 or more of the 10 practice questions are right.</p>
+        </div>
+        <span class="mins">60 min</span>
+      </div>
+      <div class="block" data-min="60">
+        <input type="checkbox" id="b2" aria-label="Block 2 done">
+        <div class="what">
+          <h3><a href="week2-tokenization.html">Block 2 · Week 2 Tokenization</a></h3>
+          <p>Why subwords, BPE merges by hand, WordPiece and Unigram/SentencePiece, the HF Tokenizers pipeline, special tokens, padding, truncation and attention masks. In every paper.</p>
+          <p class="done-when">Done when: you can run three BPE merges on paper and the practice set is 7/10 or better.</p>
+        </div>
+        <span class="mins">60 min</span>
+      </div>
+
+      <p class="day">Session 2 · Saturday 14 Nov · 4 h 20 min</p>
+      <div class="block" data-min="75">
+        <input type="checkbox" id="b3" aria-label="Block 3 done">
+        <div class="what">
+          <h3><a href="week3-lm-gpt.html">Block 3 · Week 3 Language models and GPT</a></h3>
+          <p>Language modelling, CLM vs MLM, model families, the causal mask, GPT architecture, <strong>parameter counting</strong> (the most-asked calculation), the pre-training notebook, TrainingArguments, tokens per step.</p>
+          <p class="done-when">Done when: you can count GPT-2 small's parameters from memory of the formulas.</p>
+        </div>
+        <span class="mins">75 min</span>
+      </div>
+      <div class="block" data-min="75">
+        <input type="checkbox" id="b4" aria-label="Block 4 done">
+        <div class="what">
+          <h3><a href="week4-adaptation.html">Block 4 · Week 4 Adapting LLMs</a></h3>
+          <p>Fine-tuning vs pre-training, <strong>GPU-memory arithmetic</strong>, prompting, instruction tuning, RLHF, LoRA and its parameter count, quantization, memory-saving tricks. Now 30–45% of the paper.</p>
+          <p class="done-when">Done when: you can pick a strategy for any scenario and do the memory sums without a calculator page.</p>
+        </div>
+        <span class="mins">75 min</span>
+      </div>
+      <div class="block" data-min="35">
+        <input type="checkbox" id="b1" aria-label="Block 1 done">
+        <div class="what">
+          <h3><a href="week1-datasets.html">Block 1 · Week 1 HF ecosystem and Datasets</a></h3>
+          <p>The Hub and libraries, <code>load_dataset</code>, split slicing, select / filter / map / concatenate / interleave / streaming. Pure API recall: it scored 0 marks in 2026 but was 6–14 marks before.</p>
+          <p class="done-when">Done when: you can predict row and column counts after a chain of operations.</p>
+        </div>
+        <span class="mins">35 min</span>
+      </div>
+      <div class="block" data-min="75">
+        <input type="checkbox" id="b5" aria-label="Mock done">
+        <div class="what">
+          <h3>Timed mock: the 2026T2 paper</h3>
+          <p>Type <span class="cmd">/pyq mock 2026T2</span> in the chat. Do it in one sitting with no notes, then go through every wrong answer with the explanation.</p>
+          <p class="done-when">Done when: every mistake is written down with its template (T1–T13).</p>
+        </div>
+        <span class="mins">75 min</span>
+      </div>
+
+      <p class="day">Session 3 · Sunday 15 Nov · 1 h, before the quiz</p>
+      <div class="block" data-min="60">
+        <input type="checkbox" id="b6" aria-label="Final revision done">
+        <div class="what">
+          <h3><a href="formula-sheet.html">Final revision · formula and trap sheet</a></h3>
+          <p>Read the formula sheet twice (20 min), then type <span class="cmd">/pyq fresh 6</span> in the chat for new questions on the templates you missed (30 min), then the disputed keys (10 min).</p>
+          <p class="done-when">Done when: you can write T1–T5 from memory.</p>
+        </div>
+        <span class="mins">60 min</span>
+      </div>
+    </div>
+    <div class="callout note"><span class="title">40 minutes of slack</span><p>The blocks add up to 7 h 20 min. Spend the spare time on whichever page's practice score was lowest, not on new material.</p></div>
+  </section>
+
+  <section class="topic" id="weights">
+    <h2><span class="num">→</span>Where the marks have come from</h2>
+    <p>Marks per week in each past paper (out of 50). Week 4 has grown and Week 1 has vanished from the two 2026 papers, so the plan puts Week 1 late and keeps it short.</p>
+    <div class="legend" aria-hidden="true">
+      <span><i style="background:var(--s1)"></i>Week 1 Datasets</span>
+      <span><i style="background:var(--s2)"></i>Week 2 Tokenization</span>
+      <span><i style="background:var(--s3)"></i>Week 3 LMs and GPT</span>
+      <span><i style="background:var(--s4)"></i>Week 4 Adapting LLMs</span>
+    </div>
+    <div class="wk-chart" id="wk-chart" role="img" aria-label="Stacked bars of marks per week for six past papers; the table below has the same numbers."></div>
+    <div class="wk-axis" aria-hidden="true"><div></div><div><span>0</span><span>25</span><span>50 marks</span></div></div>
+    <details>
+      <summary>Show the numbers as a table</summary>
+      <div class="tbl-wrap">
+        <table class="tbl" id="wk-table">
+          <thead><tr><th>Paper</th><th class="r">W1</th><th class="r">W2</th><th class="r">W3</th><th class="r">W4</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="small muted">2025T3's PDF is cut off, so its total is short of 50. Source: <code>notes/pyq/ANALYSIS.md</code>.</p>
+    </details>
+  </section>
+
+  <section class="topic" id="rules">
+    <h2><span class="num">→</span>How the paper works</h2>
+    <div class="grid-2">
+      <div class="stack">
+        <h3>Question types</h3>
+        <ul>
+          <li><strong>MCQ</strong>: one correct option.</li>
+          <li><strong>MSQ</strong>: select all correct; no partial marks. Usually 3 of 4–5 options are correct; never exactly one so far.</li>
+          <li><strong>Numeric (SA)</strong>: a number, often accepted within a range. Check the unit asked for (millions, GB, thousands) and the rounding.</li>
+        </ul>
+      </div>
+      <div class="stack">
+        <h3>What recent papers ask</h3>
+        <ul>
+          <li>Scenario MCQs: "a team wants to … which approach?"</li>
+          <li>Arithmetic: parameters (embeddings, attention, FFN), GPU memory, tokens per step.</li>
+          <li>Short code: what this tokenizer call, mask or TrainingArguments line does, or what is wrong with it.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout exam"><span class="title">In the exam room</span>
+      <ul>
+        <li>No negative marking, so never leave a question blank.</li>
+        <li>Before any sum, write the formula and the unit first. Use 1 GB = 10⁹ bytes.</li>
+        <li>In "parameters in …" questions, check whether biases and positional embeddings are included.</li>
+        <li>MSQ: judge each option on its own; don't guess from patterns.</li>
+        <li>Code: look for the planted bug (<code>diagonal=0</code>, no pad token, a DatasetDict where a Dataset is needed, missing [CLS]/[SEP]).</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="topic" id="chat">
+    <h2><span class="num">→</span>Practice in the chat</h2>
+    <p>Each page ends with its own self-check questions. The real past papers are kept for the chat, where they are graded against the official key and disputed keys are flagged:</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Type this</th><th>When</th></tr></thead>
+        <tbody>
+          <tr><td><span class="cmd">/pyq mock 2026T2</span></td><td>Saturday, after all four week pages</td></tr>
+          <tr><td><span class="cmd">/pyq fresh 6</span></td><td>Sunday, new questions on the templates you missed</td></tr>
+          <tr><td><span class="cmd">/pyq drill week 4 5</span></td><td>Any spare slack: five real questions from one week</td></tr>
+          <tr><td>Ask any doubt in plain words</td><td>Whenever a topic doesn't click</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted">Optional lecture videos, if a topic needs a second explanation: <a href="https://www.youtube.com/playlist?list=PLZ2ps__7DhBboCdRjlzBGldokL4VCgaam" target="_blank" rel="noopener">course playlist</a>. Week 1 = L1–L5, Week 2 = L6–L10, Week 3 = L11–L13, Week 4 = L14–L19.</p>
+  </section>
+</main>
+<script src="guide.js"></script>
+<script>
+(function () {
+  "use strict";
+  var G = window.G;
+  /* ---- checklist ---- */
+  var blocks = Array.prototype.slice.call(document.querySelectorAll(".block"));
+  var totalMin = blocks.reduce(function (a, b) { return a + Number(b.getAttribute("data-min")); }, 0);
+  function hm(m) { var h = Math.floor(m / 60), r = m % 60; return (h ? h + " h " : "") + (r ? r + " min" : (h ? "" : "0 min")); }
+  function refresh() {
+    var done = 0, left = 0;
+    blocks.forEach(function (b) {
+      var cb = b.querySelector("input");
+      b.classList.toggle("done", cb.checked);
+      if (cb.checked) done++; else left += Number(b.getAttribute("data-min"));
+    });
+    document.getElementById("prog-text").textContent = done + " of " + blocks.length + " blocks done";
+    document.getElementById("prog-time").textContent = left ? hm(left) + " left" : "All done. Good luck!";
+    document.getElementById("prog-bar").style.width = ((totalMin - left) / totalMin * 100).toFixed(1) + "%";
+  }
+  blocks.forEach(function (b) {
+    var cb = b.querySelector("input");
+    if (G.store.get("plan:" + cb.id) === "1") cb.checked = true;
+    cb.addEventListener("change", function () { G.store.set("plan:" + cb.id, cb.checked ? "1" : "0"); refresh(); });
+  });
+  refresh();
+
+  /* ---- marks-by-week chart ---- */
+  var data = [
+    ["2024T3", [14, 19, 17, 0]], ["2025T1", [12, 13, 13, 12]], ["2025T2", [6, 14, 18, 12]],
+    ["2025T3", [3, 6, 19, 18]], ["2026T1", [0, 11, 16, 23]], ["2026T2", [0, 14, 20, 16]]
+  ];
+  var names = ["Week 1", "Week 2", "Week 3", "Week 4"];
+  var colors = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
+  var chart = document.getElementById("wk-chart"), tb = document.querySelector("#wk-table tbody");
+  var tip = G.el("div", { class: "tip", hidden: "" });
+  document.body.appendChild(tip);
+  data.forEach(function (d) {
+    var row = G.el("div", { class: "wk-row" });
+    row.appendChild(G.el("span", { class: "p" }, d[0]));
+    var bar = G.el("div", { class: "wk-bar" });
+    d[1].forEach(function (v, i) {
+      if (!v) return;
+      var seg = G.el("div", { tabindex: "0", "aria-label": d[0] + " " + names[i] + ": " + v + " marks" });
+      seg.style.width = (v / 50 * 100) + "%";
+      seg.style.background = colors[i];
+      var label = d[0] + " · " + names[i] + ": " + v + " marks";
+      function show(ev) {
+        tip.hidden = false; tip.textContent = label;
+        var r = seg.getBoundingClientRect();
+        var x = ev && ev.clientX ? ev.clientX : r.left + r.width / 2;
+        tip.style.left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, x - tip.offsetWidth / 2)) + "px";
+        tip.style.top = (r.top - tip.offsetHeight - 6) + "px";
+      }
+      seg.addEventListener("mousemove", show);
+      seg.addEventListener("focus", show);
+      seg.addEventListener("mouseleave", function () { tip.hidden = true; });
+      seg.addEventListener("blur", function () { tip.hidden = true; });
+      bar.appendChild(seg);
+    });
+    row.appendChild(bar);
+    chart.appendChild(row);
+    tb.insertAdjacentHTML("beforeend", "<tr><td class='mono'>" + d[0] + "</td>" + d[1].map(function (v) { return "<td class='r'>" + v + "</td>"; }).join("") + "</tr>");
+  });
+})();
+</script>
+</body>
+</html>

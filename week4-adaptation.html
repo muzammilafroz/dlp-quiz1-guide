@@ -1,0 +1,1364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Week 4 Adapting LLMs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="guide.css">
+<style>
+  .w4-bar svg { display: block; width: 100%; height: auto; color: var(--fg); font-family: var(--font-body); overflow: visible; }
+  .swatch { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; vertical-align: -0.08em; margin-right: 0.4rem; }
+  .swatch.s1 { background: var(--s1); }
+  .swatch.s2 { background: var(--s2); }
+  .swatch.s3 { background: var(--s3); }
+  .lora-tbl td { vertical-align: middle; }
+  .lora-tbl input[type="number"] { width: 6rem; }
+  .lora-tbl input[type="text"] { width: 7.5rem; }
+  .lora-tbl tr.off td { color: var(--muted); }
+  .lora-tbl .btn { padding: 0.1rem 0.55rem; }
+  .ds-tbl td:first-child { white-space: nowrap; font-weight: 600; }
+  .ds-no { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+  .ds-plan { font-size: 1.02rem; }
+  .tok.wrap { white-space: normal; }
+</style>
+</head>
+<body data-page="w4">
+<main>
+  <header class="page-head">
+    <p class="eyebrow">Block 4 · 75 min · Week 4</p>
+    <h1>Adapting pre-trained LLMs: fine-tuning, memory, LoRA and RLHF</h1>
+    <p class="lede">How a pre-trained model is turned into a classifier, a domain expert or a chatbot, and what each route costs in data and GPU memory. Week 4 carried 30–45% of the marks in the four most recent Quiz 1 papers, mostly as memory sums and "which strategy?" scenarios.</p>
+    <div class="chips">
+      <span class="chip acc">Highest-yield week</span>
+      <span class="chip">lecture-4 p2–25</span>
+      <span class="chip">3 notebooks (Llama-3.2-1B)</span>
+      <span class="chip">Templates T4 · T12 · T13</span>
+      <span class="chip">10 practice questions</span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="On this page">
+    <h2>On this page</h2>
+    <ol>
+      <li><a href="#finetune">Pre-training vs fine-tuning</a></li>
+      <li><a href="#memory">What fine-tuning costs: GPU memory</a></li>
+      <li><a href="#scale">Emerging abilities and scale</a></li>
+      <li><a href="#prompting">Prompting</a></li>
+      <li><a href="#instruction">Instruction tuning</a></li>
+      <li><a href="#rlhf">Preference tuning with RLHF</a></li>
+      <li><a href="#strategy">Choosing a strategy</a></li>
+      <li><a href="#lora">PEFT and LoRA</a></li>
+      <li><a href="#quant">Quantization</a></li>
+      <li><a href="#oom">Out of memory: what helps</a></li>
+      <li><a href="#cpt">The continued pre-training notebook</a></li>
+      <li><a href="#inpractice">Fine-tuning in practice</a></li>
+      <li><a href="#practice">Practice (10 questions)</a></li>
+    </ol>
+  </nav>
+
+  <!-- 4.1 ------------------------------------------------------------------ -->
+  <section class="topic" id="finetune">
+    <h2><span class="num">4.1</span>Pre-training vs fine-tuning</h2>
+    <p><span class="k">Intuition</span>Pre-training teaches a model the language from huge amounts of raw text. Fine-tuning starts from those weights and trains a little more on a small labeled dataset, so one pre-trained model can be adapted to many tasks.</p>
+    <p><span class="k">Definition</span><strong>Pre-training</strong> minimises the causal-LM loss (predict the next token) on unlabeled text, as for GPT-2 in week 3. <strong>Fine-tuning</strong> makes a copy of the pre-trained model for each downstream task and trains it on that task's data with gradients ∇<sub>θ</sub>L. The slide's examples are sentiment on SST {+, −}, NLI on SNLI {entail, contradict, neutral} and last-word prediction on LAMBADA.</p>
+    <p>For <strong>text classification</strong> each sample is a token sequence x₁…x<sub>m</sub> with a label y (p4–5):</p>
+    <ul>
+      <li>initialise every weight from pre-training;</li>
+      <li>add task tokens, for classification a start ⟨s⟩ and an end ⟨e⟩ token;</li>
+      <li>replace the LM head with a <strong>classification head</strong> W<sub>y</sub>, a linear layer that starts from random weights;</li>
+      <li>predict from the <strong>last token's</strong> last-layer state, because with the causal mask only the last position has seen the whole sentence. Pad or truncate inputs to the context length.</li>
+    </ul>
+    <div class="formula">
+      <span class="eq" data-tex="\hat{y} = P(y \mid x_1, \dots, x_m) = \operatorname{softmax}\big(W_y\, h_l^{m}\big)">ŷ = P(y | x₁, …, x<sub>m</sub>) = softmax(W<sub>y</sub> · h<sub>l</sub><sup>m</sup>)</span>
+      <span class="eq" data-tex="\mathcal{L} = -\sum_{(x,\, y)} \log\,\hat{y}_y">L = − Σ<sub>(x, y)</sub> log ŷ<sub>y</sub></span>
+      <span class="why">h<sub>l</sub><sup>m</sup> is the hidden state of the last layer l at the last position m. For Llama-3.2-1B, h has 2048 numbers and there are 2 labels, so W<sub>y</sub> is 2048 × 2 = 4,096 weights (no bias).</span>
+    </div>
+    <p><span class="k">Two options</span>(p6) <strong>Freeze</strong> the pre-trained body and train only W<sub>y</sub>: the body acts as a feature extractor and W<sub>y</sub> as a simple classifier. Or train every parameter: <strong>full fine-tuning</strong>, which usually performs better. The catch is memory (4.2).</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 600 312" role="img" aria-label="Two copies of the same model. Left, head-only training: the embedding and all 16 transformer blocks are frozen and only the score head W_y with 4,096 weights is trained. Right, full fine-tuning: the embedding, every block and the head are trained.">
+          <defs><marker id="w4m-ft" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-muted"/></marker></defs>
+          <text x="150" y="18" text-anchor="middle" class="b">Head-only (feature extractor)</text>
+          <text x="150" y="35" text-anchor="middle" class="sm muted">trains 4,096 weights</text>
+          <rect x="70" y="48" width="160" height="30" rx="6" class="f-acc"/>
+          <text x="150" y="68" text-anchor="middle" class="on-acc b">score W_y · trained</text>
+          <rect x="50" y="98" width="200" height="28" rx="5" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="150" y="117" text-anchor="middle">Block 16 · frozen</text>
+          <text x="150" y="150" text-anchor="middle" class="muted">⋮</text>
+          <rect x="50" y="160" width="200" height="28" rx="5" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="150" y="179" text-anchor="middle">Block 2 · frozen</text>
+          <rect x="50" y="200" width="200" height="28" rx="5" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="150" y="219" text-anchor="middle">Block 1 · frozen</text>
+          <rect x="50" y="244" width="200" height="28" rx="5" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="150" y="263" text-anchor="middle">Embedding · frozen</text>
+          <text x="150" y="304" text-anchor="middle" class="mono sm">⟨s⟩ x₁ x₂ … ⟨e⟩</text>
+          <line x1="150" y1="290" x2="150" y2="274" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-ft)"/>
+          <line x1="150" y1="244" x2="150" y2="230" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-ft)"/>
+          <line x1="150" y1="200" x2="150" y2="190" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-ft)"/>
+          <line x1="150" y1="98" x2="150" y2="80" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-ft)"/>
+          <line x1="300" y1="10" x2="300" y2="300" class="st-line f-none" stroke-width="1"/>
+          <text x="450" y="18" text-anchor="middle" class="b">Full fine-tuning</text>
+          <text x="450" y="35" text-anchor="middle" class="sm muted">trains all ≈1.24 B weights</text>
+          <rect x="370" y="48" width="160" height="30" rx="6" class="f-acc"/>
+          <text x="450" y="68" text-anchor="middle" class="on-acc b">score W_y · trained</text>
+          <rect x="350" y="98" width="200" height="28" rx="5" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="450" y="117" text-anchor="middle">Block 16 · trained</text>
+          <text x="450" y="150" text-anchor="middle" class="muted">⋮</text>
+          <rect x="350" y="160" width="200" height="28" rx="5" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="450" y="179" text-anchor="middle">Block 2 · trained</text>
+          <rect x="350" y="200" width="200" height="28" rx="5" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="450" y="219" text-anchor="middle">Block 1 · trained</text>
+          <rect x="350" y="244" width="200" height="28" rx="5" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="450" y="263" text-anchor="middle">Embedding · trained</text>
+          <text x="450" y="304" text-anchor="middle" class="mono sm">⟨s⟩ x₁ x₂ … ⟨e⟩</text>
+          <line x1="450" y1="290" x2="450" y2="274" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-ft)"/>
+          <line x1="450" y1="244" x2="450" y2="230" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-ft)"/>
+          <line x1="450" y1="200" x2="450" y2="190" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-ft)"/>
+          <line x1="450" y1="98" x2="450" y2="80" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-ft)"/>
+        </svg>
+      </div>
+      <figcaption>Same model, two recipes. Head-only training updates 4,096 of about 1.24 billion weights (0.0003%), so it is cheap. Full fine-tuning updates all of them and usually scores higher, but needs gradients and optimizer states for every weight.</figcaption>
+    </figure>
+    <p><span class="k">In code</span>The course trains only the head for IMDB sentiment (25,000 training reviews, split 22,500 / 2,500) with Llama-3.2-1B:</p>
+    <pre class="code"><code>model = AutoModelForSequenceClassification.from_pretrained(
+    "meta-llama/Llama-3.2-1B", num_labels=2,
+    pad_token_id=tokenizer.eos_token_id)   <span class="c"># Llama has no pad token: reuse EOS</span>
+<span class="c"># warning: ['score.weight'] newly initialized  → this is the head W_y</span>
+for name, param in model.named_parameters():
+    if name != "score.weight":
+        param.requires_grad = False        <span class="c"># freeze the body</span>
+<span class="c"># trainable parameters: 4096  (= 2048 × 2)</span></code></pre>
+    <p>With the random head, "The movie is really bad..nothing new to hook us" came out POSITIVE (0.997). After one epoch of head-only training the notebook reports 85.8% training accuracy, so the frozen body already gives useful sentence representations, but that review was still POSITIVE (0.63). LoRA (4.8) reached 96% and labelled it NEGATIVE (0.995).</p>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Freezing means <code>requires_grad = False</code>. The new head is randomly initialised. Full fine-tuning updates everything and usually gives the best accuracy at the highest memory cost. A classification head can only output its fixed label ids, which is the contrast with instruction tuning (4.5, template T13).</p></div>
+    <p class="src">lecture-4 p2–6 · task-specific-finetuning.md cells 7–45</p>
+  </section>
+
+  <!-- 4.2 ------------------------------------------------------------------ -->
+  <section class="topic" id="memory">
+    <h2><span class="num">4.2</span>What fine-tuning costs: GPU memory</h2>
+    <p><span class="k">Intuition</span>During training each parameter is stored several times: the weight itself, its gradient, and Adam's two running averages m and v. Bytes per parameter × number of parameters gives the memory. Refresh if needed: <a href="foundations.html#adam">Adam's m and v</a> · <a href="foundations.html#formats">number formats</a>.</p>
+    <div class="grid-2">
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Format</th><th class="r">Bytes / parameter</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">fp32</td><td class="r">4</td></tr>
+            <tr><td class="mono">fp16 / bf16</td><td class="r">2</td></tr>
+            <tr><td class="mono">int8</td><td class="r">1</td></tr>
+            <tr><td class="mono">int4</td><td class="r">0.5</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Stored in fp32 training</th><th class="r">Bytes / param</th></tr></thead>
+          <tbody>
+            <tr><td><span class="swatch s1"></span>Weights</td><td class="r">4</td></tr>
+            <tr><td><span class="swatch s2"></span>Gradients</td><td class="r">4</td></tr>
+            <tr><td><span class="swatch s3"></span>Adam m + v</td><td class="r">4 + 4</td></tr>
+            <tr><td><strong>Total</strong> (+ activations)</td><td class="r"><strong>16</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{weights only (inference)} &amp;= b \cdot P\\ \text{weights + gradients, SGD} &amp;= 8P\\ \text{Adam states alone} &amp;= 8P\\ \text{full fp32 + Adam} &amp;= 16P \end{aligned}">weights only (inference) = b·P</span>
+      <span class="eq" data-tex="">weights + gradients, SGD = 8P</span>
+      <span class="eq" data-tex="">Adam states alone        = 8P</span>
+      <span class="eq" data-tex="">full fp32 + Adam         = 16P</span>
+      <span class="why">b = 4 (fp32), 2 (fp16/bf16), 1 (int8), 0.5 (int4). Activations come on top in training. Use 1 GB = 10⁹ bytes. The slides use this rule: GPT-2 XL (1.5B) → 16 × 1.5 = 24 GB ("22 to 24 GB", p8), and a 3B model → 48 GB (p10), more than a V100's 32 GB.</span>
+    </div>
+    <p><span class="k">Model-size analogies</span>Slides p7–10 put models on a scale of brain synapses (fruit fly over 10⁶, honey bee 10⁹, mouse 10¹², cat 10¹³, human brain 10¹⁵). Models with a few billion parameters need a single node with several GPUs. Models with hundreds of billions need multi-node clusters (p9).</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 640 196" role="img" aria-label="Log-scale axis of parameter counts from 10 to the 8 to 10 to the 12, with full fp32 Adam training memory at 16 bytes per parameter: GPT-2 small 124M about 2 GB, GPT-2 XL 1.5B 24 GB, Llama-3.2 light 3B 48 GB, Megatron-LM 10B 160 GB, Llama-3.2 90B 1,440 GB, GPT-3 175B 2,800 GB. A honey bee has about 10 to the 9 synapses and a mouse about 10 to the 12.">
+          <line x1="40" y1="120" x2="600" y2="120" class="st-fg f-none" stroke-width="1.5"/>
+          <line x1="40" y1="115" x2="40" y2="125" class="st-fg f-none"/>
+          <line x1="180" y1="115" x2="180" y2="125" class="st-fg f-none"/>
+          <line x1="320" y1="115" x2="320" y2="125" class="st-fg f-none"/>
+          <line x1="460" y1="115" x2="460" y2="125" class="st-fg f-none"/>
+          <line x1="600" y1="115" x2="600" y2="125" class="st-fg f-none"/>
+          <text x="40" y="140" text-anchor="middle" class="sm mono">10⁸</text>
+          <text x="180" y="140" text-anchor="middle" class="sm mono">10⁹</text>
+          <text x="320" y="140" text-anchor="middle" class="sm mono">10¹⁰</text>
+          <text x="460" y="140" text-anchor="middle" class="sm mono">10¹¹</text>
+          <text x="600" y="140" text-anchor="middle" class="sm mono">10¹²</text>
+          <text x="180" y="158" text-anchor="middle" class="sm muted">honey bee (10⁹ synapses)</text>
+          <text x="600" y="158" text-anchor="end" class="sm muted">mouse (10¹² synapses)</text>
+          <line x1="53" y1="50" x2="53" y2="116" class="st-muted f-none"/>
+          <circle cx="53" cy="120" r="4" class="f-acc"/>
+          <text x="45" y="30" class="sm b">GPT-2 small · 124M</text>
+          <text x="45" y="44" class="sm mono">16P ≈ 2 GB</text>
+          <line x1="205" y1="90" x2="205" y2="116" class="st-muted f-none"/>
+          <circle cx="205" cy="120" r="4" class="f-acc"/>
+          <text x="205" y="70" text-anchor="middle" class="sm b">GPT-2 XL · 1.5B</text>
+          <text x="205" y="84" text-anchor="middle" class="sm mono">16P = 24 GB</text>
+          <line x1="247" y1="50" x2="247" y2="116" class="st-muted f-none"/>
+          <circle cx="247" cy="120" r="4" class="f-acc"/>
+          <text x="247" y="30" text-anchor="middle" class="sm b">Llama-3.2 light · 3B</text>
+          <text x="247" y="44" text-anchor="middle" class="sm mono">16P = 48 GB</text>
+          <line x1="320" y1="90" x2="320" y2="116" class="st-muted f-none"/>
+          <circle cx="320" cy="120" r="4" class="f-acc"/>
+          <text x="320" y="70" text-anchor="middle" class="sm b">Megatron-LM · 10B</text>
+          <text x="320" y="84" text-anchor="middle" class="sm mono">16P = 160 GB</text>
+          <line x1="454" y1="50" x2="454" y2="116" class="st-muted f-none"/>
+          <circle cx="454" cy="120" r="4" class="f-acc"/>
+          <text x="454" y="30" text-anchor="middle" class="sm b">Llama-3.2 · 90B</text>
+          <text x="454" y="44" text-anchor="middle" class="sm mono">16P = 1,440 GB</text>
+          <line x1="494" y1="90" x2="494" y2="116" class="st-muted f-none"/>
+          <circle cx="494" cy="120" r="4" class="f-acc"/>
+          <text x="494" y="70" text-anchor="middle" class="sm b">GPT-3 · 175B</text>
+          <text x="494" y="84" text-anchor="middle" class="sm mono">16P = 2,800 GB</text>
+          <text x="40" y="186" class="sm muted">parameters, log scale · 16P = memory for full fp32 training with Adam, before activations (1 GB = 10⁹ B)</text>
+        </svg>
+      </div>
+      <figcaption>Training memory grows linearly with the parameter count. At 16 bytes per parameter even a 3B model (48 GB) does not fit on one 32 GB V100, let alone a 16 GB T4. That is the "catch" that motivates PEFT and quantization.</figcaption>
+    </figure>
+    <p><span class="k">Worked example</span>The continued pre-training notebook does this sum for Llama-3.2-1B, P = 1,235,814,400 (cell 45 prints 1.24 B):</p>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{weights} &amp;= P \times 4\ \text{B} = 4.94\ \text{GB}\\ \text{grads} + m + v &amp;= 3 \times 4.94 = 14.83\ \text{GB}\\ \text{kernels} &amp;\approx 1\ \text{GB}\\ \text{total (batch 1)} &amp;= 20.77\ \text{GB} \end{aligned}">weights    P × 4 B   =  4.94 GB</span>
+      <span class="eq" data-tex="">grads+m+v  3 × 4.94  = 14.83 GB</span>
+      <span class="eq" data-tex="">kernels              ≈  1    GB</span>
+      <span class="eq" data-tex="">total (batch 1)      = 20.77 GB</span>
+      <span class="why">Cell 49 prints 4.9432576 GB for the weights. Cell 53 sets <code>adam_opt = 3 × param_model</code> (gradients, m and v) and adds 1 GB for CUDA kernels, so "we need at least 21 GB" to train with batch size 1. That is the 16 B/param rule plus 1 GB. The slide's GPT-2 small figure (124M, "at least 3 to 4 GB", p7) is 16 × 124M = 1.98 GB plus activations and kernel overhead (cell 52: GPU kernels take 2–4 GB).</span>
+    </div>
+
+    <div class="widget" id="mem-widget">
+      <h3>GPU-memory calculator</h3>
+      <p class="hint">Pick a preset or set your own numbers. Presets 1–5 reproduce official PYQ answers (2026T2-Q5, 2025T3-Q13, 2025T2-Q15, 2026T1-Q17, 2026T2-Q16).</p>
+      <div class="presets" id="mem-presets" role="group" aria-label="Memory presets">
+        <button type="button" data-p="7" data-u="1e9" data-prec="fp32" data-mode="inference" data-parts="w" data-gpu="0">1 · 7B weights, fp32 → 28 GB</button>
+        <button type="button" data-p="600" data-u="1e6" data-prec="fp32" data-mode="sgd" data-parts="wg" data-gpu="0">2 · 600M weights + grads → 4.8 GB</button>
+        <button type="button" data-p="350" data-u="1e6" data-prec="fp32" data-mode="adam" data-parts="o" data-gpu="0">3 · 350M Adam states → 2.8 GB</button>
+        <button type="button" data-p="1.2" data-u="1e9" data-prec="fp32" data-mode="adam" data-parts="wgo" data-gpu="16">4 · 1.2B full Adam → 19.2 GB</button>
+        <button type="button" data-p="5" data-u="1e9" data-prec="fp32" data-mode="adam" data-parts="wgo" data-gpu="80">5 · 5B full Adam → 80 GB</button>
+        <button type="button" data-p="1.2358144" data-u="1e9" data-prec="fp32" data-mode="adam" data-parts="wgo" data-gpu="24">Llama-3.2-1B notebook</button>
+        <button type="button" data-p="7" data-u="1e9" data-prec="int8" data-mode="inference" data-parts="w" data-gpu="16">7B in 8-bit</button>
+        <button type="button" data-p="7" data-u="1e9" data-prec="int4" data-mode="inference" data-parts="w" data-gpu="16">7B in 4-bit</button>
+      </div>
+      <div class="controls">
+        <label for="mem-p">Parameters<input type="number" id="mem-p" min="0" step="any" value="1.2"></label>
+        <label for="mem-unit">Unit<select id="mem-unit"><option value="1e6">M (million)</option><option value="1e9" selected>B (billion)</option></select></label>
+        <label for="mem-prec">Weight precision<select id="mem-prec">
+          <option value="fp32" selected>fp32 · 4 B</option><option value="fp16">fp16 · 2 B</option><option value="bf16">bf16 · 2 B</option>
+          <option value="int8">int8 · 1 B</option><option value="int4">int4 · 0.5 B</option></select></label>
+        <label for="mem-mode">Mode<select id="mem-mode">
+          <option value="inference">Inference (weights only)</option>
+          <option value="sgd">Training, plain SGD</option>
+          <option value="adam" selected>Training, Adam / AdamW</option></select></label>
+        <label for="mem-gpu">Compare with GPU<select id="mem-gpu">
+          <option value="0">none</option><option value="16" selected>T4 · 16 GB</option><option value="24">L4 · 24 GB</option>
+          <option value="32">V100 · 32 GB</option><option value="80">A100 · 80 GB</option></select></label>
+      </div>
+      <div class="controls" role="group" aria-label="Parts to include">
+        <label class="inline" for="mem-w"><input type="checkbox" id="mem-w" checked><span class="swatch s1"></span>Weights</label>
+        <label class="inline" for="mem-g"><input type="checkbox" id="mem-g" checked><span class="swatch s2"></span>Gradients</label>
+        <label class="inline" for="mem-o"><input type="checkbox" id="mem-o" checked><span class="swatch s3"></span>Optimizer states</label>
+      </div>
+      <div class="out" aria-live="polite">
+        <div class="big" id="mem-total">19.2 GB</div>
+        <p class="small" id="mem-formula"></p>
+        <div class="w4-bar" id="mem-bar"></div>
+        <div class="tbl-wrap">
+          <table class="tbl" id="mem-table">
+            <thead><tr><th>Part</th><th class="r">Bytes / param</th><th class="r">Memory (GB)</th><th>Status</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="small muted" id="mem-note"></p>
+      </div>
+    </div>
+
+    <ul>
+      <li><strong>Optimizer states are the largest part</strong>: 8 of the 16 bytes (2025T3-Q2).</li>
+      <li><strong>Training needs more memory than inference</strong> because of gradients, optimizer states and activations (2026T1-Q9). Inference needs only the weights plus a little working memory, which is why prompting is cheap (p16).</li>
+      <li><strong>Activations</strong> (the layer outputs kept for the backward pass) grow with batch size × sequence length. The calculator leaves them out, as exam questions do when they say "ignoring activations".</li>
+      <li>The token ids of a batch take a few kilobytes, so they are the <em>least</em> significant memory item (2025T2-Q2).</li>
+      <li><strong>fp16 does not halve Adam's states</strong>: m and v stay fp32, 8 B/param (2026T2-Q9e).</li>
+    </ul>
+    <div class="callout trap"><span class="title">Trap</span><p>1 GB = 10⁹ bytes. 7B × 4 B = 28 GB; using 2³⁰ gives 26.08 and falls outside the answer range. Read the bytes the question gives you: "Adam stores 2 states per parameter, 4 bytes each" means 8 B/param for the optimizer alone.</p></div>
+    <div class="callout note"><span class="title">Note on mixed precision</span><p>With <code>Trainer(fp16=True)</code> the notebooks keep the model in fp32 and run the maths and activations in 16-bit, so weights, gradients and Adam states still cost about 16 B/param; the saving is mostly activations and speed. Choosing fp16 or bf16 in the calculator models weights and gradients stored in 16-bit with Adam's states kept in fp32 (12 B/param), a common textbook simplification. No past paper has asked for an fp16 training total; 2026T2-Q9 only tests that fp16 does not halve the optimizer states. Exactly which copies live in which precision <span class="beyond">Beyond the course</span></p></div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Template <strong>T4</strong>: a GPU-memory question appeared in every paper since 2025T2, often as a 4-mark numeric. Write the bytes per parameter first (4 / 4+4 / 8 / 16), multiply by P, divide by 10⁹. Expect conceptual MCQs too: largest part, training vs inference, what does not shrink.</p></div>
+    <p class="src">lecture-4 p7–11 · contpretrain-peft-quantize.md cells 45–54 · notes/pyq/ANALYSIS.md T4</p>
+  </section>
+
+  <!-- 4.3 ------------------------------------------------------------------ -->
+  <section class="topic" id="scale">
+    <h2><span class="num">4.3</span>Emerging abilities and scale (1.5B → 175B)</h2>
+    <p><span class="k">Intuition</span>A big enough model can do a new task from a plain-words instruction or a few examples in its input, with no weight update at all.</p>
+    <p><span class="k">Why</span>(p12) Fine-tuning large models is costly: it still needs thousands of labeled samples per task, and some tasks have too few. Humans adapt differently: give them a text and "prompt" them to summarise it. The goal is one model that does many tasks from zero or a few examples.</p>
+    <p><span class="k">Definition</span>(p13) <strong>Zero-shot transfer</strong>: the instruction is just words, so the single-task language model becomes a multi-task one by adding the task to the input at inference time:</p>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{single task:}\quad &amp; p(\text{output} \mid \text{input})\\ \text{multi-task:}\quad &amp; p(\text{output} \mid \text{input},\ \text{task}) \end{aligned}">single task:  p(output | input)</span>
+      <span class="eq" data-tex="">multi-task:   p(output | input, task)</span>
+      <span class="why">The task is an instruction in plain words, prepended or appended to the input sequence during inference.</span>
+    </div>
+    <div class="toks" aria-label="Example input: the review text followed by the instruction summarize, giving the output Watched the transformer movie">
+      <span class="tok sp">⟨s⟩</span><span class="tok wrap">I enjoyed watching the movie transformer along with my …</span><span class="tok hl">summarize:</span><span class="tok sp">⟨e⟩</span><span class="muted">→</span><span class="tok wrap">Watched the transformer movie</span>
+    </div>
+    <p><span class="k">Scale</span>(p15) Good zero-shot behaviour needs both a bigger model and more data. GPT (110M parameters, 12 blocks) → GPT-2 (1.5B, 48 blocks): layers ×4, parameters "×10" on the slide (1.5B / 110M is about 14). (p16) From 1.5B to GPT-3's 175B:</p>
+    <ul>
+      <li>the ability to learn from a few examples grows with model size (the slide's GPT-3 chart compares 1.3B, 13B and 175B models; 175B is far ahead);</li>
+      <li>for some tasks it matches full task-specific fine-tuning;</li>
+      <li>the model learns the task from examples inside the context window, so this is called <strong>in-context learning</strong>;</li>
+      <li>it needs no gradient-based fine-tuning and runs in inference mode, which uses far less memory.</li>
+    </ul>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Setting</th><th>Examples given</th><th>Weights change?</th></tr></thead>
+        <tbody>
+          <tr><td>Zero-shot</td><td>none, only the instruction</td><td>No</td></tr>
+          <tr><td>One-shot / few-shot (in-context)</td><td>1 / a few, inside the prompt</td><td>No</td></tr>
+          <tr><td>Fine-tuning</td><td>thousands, as a training set</td><td>Yes (gradients)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>"Emerging abilities" means zero-shot and few-shot learning without weight updates, and it improves with scale (2025T3-Q11c). Watch for options that claim in-context learning updates the weights: it does not.</p></div>
+    <p class="src">lecture-4 p12–16</p>
+  </section>
+
+  <!-- 4.4 ------------------------------------------------------------------ -->
+  <section class="topic" id="prompting">
+    <h2><span class="num">4.4</span>Prompting</h2>
+    <p><span class="k">Intuition</span>Prompting adapts the model by writing its input, not by training it.</p>
+    <p><span class="k">Definition</span>(p17) Adaptation happens during inference, so nobody has to share or change the model weights, and one deployed model serves many uses through simple API calls. Kinds of prompting: zero-shot, few-shot (in-context), chain of thought and prompt chaining (p17), plus meta prompting (p23).</p>
+    <div class="grid-2">
+      <div class="stack">
+        <p class="small"><strong>Zero-shot</strong> (the slide's example)</p>
+        <pre class="code"><code>Classify the text into neutral, negative or positive.
+Text: I enjoyed watching the transformers movie.
+Sentiment:
+<span class="c">→ positive</span></code></pre>
+      </div>
+      <div class="stack">
+        <p class="small"><strong>Few-shot</strong> (illustration: solved examples first)</p>
+        <pre class="code"><code>Text: The plot dragged and the jokes fell flat.
+Sentiment: negative
+Text: A warm, funny film with a great cast.
+Sentiment: positive
+Text: I enjoyed watching the transformers movie.
+Sentiment:</code></pre>
+      </div>
+    </div>
+    <p><span class="k">The catch</span>(p17, p21) Given "guide the user to reach the destination. Text: how to reach Marina Beach from IIT Madras", a plain pre-trained GPT continues the text with "by train". It completes the text coherently but does not follow the user's intent. Instruction tuning (4.5) and preference tuning (4.6) fix this.</p>
+    <div class="callout note"><span class="title">Naming</span><p>Slide p23 files zero-shot, few-shot, chain of thought, prompt chaining and meta prompting under the heading "Prompt tuning". In the PEFT literature "prompt tuning" means something else: learning soft-prompt vectors with gradients (it sits under "soft prompts" in the p11 diagram). For the exam, zero-shot and few-shot <em>prompting</em> involve no gradient updates. Soft-prompt tuning <span class="beyond">Beyond the course</span></p></div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>"Which methods are gradient-based?": full fine-tuning, PEFT and instruction tuning are; zero-shot and few-shot prompting are not (2025T1-Q9). Prompting needs only inference memory. It is the answer when there is almost no labeled data or no training compute (T13).</p></div>
+    <p class="src">lecture-4 p16–17, p21, p23</p>
+  </section>
+
+  <!-- 4.5 ------------------------------------------------------------------ -->
+  <section class="topic" id="instruction">
+    <h2><span class="num">4.5</span>Instruction tuning</h2>
+    <p><span class="k">Intuition</span>Teach the model to follow instructions by fine-tuning it on many examples written as instruction → response.</p>
+    <p><span class="k">Definition</span>(p18) Zero-shot performance is often poor, even for GPT-3 (175B), especially at following the user's intent. To improve it, fine-tune the model on instructions. One way is to reformat existing datasets into instruction sets, as the FLAN paper did: train on many task types (commonsense reasoning, translation, sentiment, coreference, …), then the model handles <strong>unseen task types</strong>, such as natural language inference, zero-shot.</p>
+    <pre class="code"><code><span class="c"># one FLAN-style training example (slide p18)</span>
+Translate this sentence to Spanish:
+The new office building was built in less than three months.
+<span class="c"># target</span>
+El nuevo edificio de oficinas se construyó en tres meses.</code></pre>
+    <p>The training objective does not change: it is still <strong>next-token prediction</strong> (the causal LM loss) on the instruction + input + target text. The output is ordinary text from the whole vocabulary, so it is open-ended rather than one of a fixed set of class ids. Slide p23 lists it as "(task agnostic) instruction tuning", a kind of supervised fine-tuning, so it is gradient-based.</p>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 640 256" role="img" aria-label="Left: a classification head maps the last hidden state of 2048 numbers through W_y of size 2048 by 2 to a softmax over two labels, neg and pos. Right: in the instruction format the same body feeds the LM head of size 2048 by 128,256, and the next token can be any of the 128,256 tokens, for example Positive.">
+          <defs><marker id="w4m-it" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-muted"/></marker></defs>
+          <text x="160" y="18" text-anchor="middle" class="b">Classification head</text>
+          <text x="160" y="34" text-anchor="middle" class="sm mono muted">AutoModelForSequenceClassification</text>
+          <line x1="110" y1="104" x2="210" y2="104" class="st-muted f-none"/>
+          <rect x="122" y="84" width="30" height="20" class="f-s1"/>
+          <rect x="168" y="58" width="30" height="46" class="f-s1"/>
+          <text x="137" y="118" text-anchor="middle" class="sm mono">neg</text>
+          <text x="183" y="118" text-anchor="middle" class="sm mono">pos</text>
+          <text x="218" y="82" class="sm">softmax over</text>
+          <text x="218" y="96" class="sm">2 labels only</text>
+          <line x1="160" y1="146" x2="160" y2="126" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-it)"/>
+          <rect x="85" y="146" width="150" height="30" rx="6" class="f-acc"/>
+          <text x="160" y="166" text-anchor="middle" class="on-acc mono">W_y: 2048 × 2</text>
+          <line x1="160" y1="200" x2="160" y2="178" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-it)"/>
+          <rect x="30" y="200" width="260" height="32" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="160" y="220" text-anchor="middle" class="sm">Llama body → h at the last token (2048)</text>
+          <text x="160" y="250" text-anchor="middle" class="sm muted">output: one of a fixed set of label ids</text>
+          <line x1="320" y1="10" x2="320" y2="240" class="st-line f-none"/>
+          <text x="480" y="18" text-anchor="middle" class="b">Instruction format</text>
+          <text x="480" y="34" text-anchor="middle" class="sm mono muted">AutoModelForCausalLM</text>
+          <rect x="420" y="60" width="120" height="28" rx="6" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="480" y="79" text-anchor="middle" class="mono">Positive</text>
+          <text x="548" y="72" class="sm">any of the</text>
+          <text x="548" y="86" class="sm">128,256 tokens</text>
+          <line x1="480" y1="146" x2="480" y2="91" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-it)"/>
+          <rect x="390" y="146" width="180" height="30" rx="6" class="f-acc"/>
+          <text x="480" y="165" text-anchor="middle" class="on-acc mono sm">LM head: 2048 × 128,256</text>
+          <line x1="480" y1="200" x2="480" y2="178" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-it)"/>
+          <rect x="340" y="200" width="280" height="32" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="480" y="220" text-anchor="middle" class="sm mono">Instruction: … Input: … Answer:</text>
+          <text x="480" y="250" text-anchor="middle" class="sm muted">output: open-ended text, same next-token loss</text>
+        </svg>
+      </div>
+      <figcaption>A classification head can only choose among its label ids. Written as instruction text, the same task is next-token prediction over the whole vocabulary (128,256 tokens for Llama-3.2), so the answer is open-ended and one model can learn many tasks.</figcaption>
+    </figure>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Pattern of 2026T2-Q12 and 2026T1-Q14 (T13): for a model trained on "Instruction / Input / Answer" text, <strong>true</strong>: it learns to follow instructions, the output vocabulary stays open-ended, training is next-token prediction. <strong>False</strong>: predictions restricted to class ids, the objective equals logistic regression, no gradients needed.</p></div>
+    <div class="callout trap"><span class="title">Trap</span><p>2025T2-Q3 offered prompts with human-preferred responses but no RLHF option; the key chose supervised instruction tuning. Pick RLHF only when <em>rankings or comparisons</em> of outputs are mentioned and offered.</p></div>
+    <p class="src">lecture-4 p18, p22–23 · the course's instruction-tuning notebook is an external Unsloth Colab linked from the repo README (not in the notes)</p>
+  </section>
+
+  <!-- 4.6 ------------------------------------------------------------------ -->
+  <section class="topic" id="rlhf">
+    <h2><span class="num">4.6</span>Preference tuning with RLHF</h2>
+    <p><span class="k">Intuition</span>Instruction data shows the model good answers. RLHF also teaches it which of its own answers people prefer, through a learned reward.</p>
+    <p><span class="k">Why</span>(p19) The InstructGPT paper's point: making a language model bigger does not by itself make it better at following a user's intent. The language-modelling objective (predict the next token) is "misaligned" with what users want, so the model must be fine-tuned to align with their intent. That needs human-labelled demonstrations for a collection of prompts, which is labour-intensive.</p>
+    <figure class="fig wide">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 720 272" role="img" aria-label="The three steps of RLHF. Step 1, supervised fine-tuning: a prompt is sampled, a labeler writes the desired output, and the model is fine-tuned on it. Step 2, reward model: several outputs are sampled for a prompt, a labeler ranks them, for example D better than C better than A equal to B, and the rankings train a reward model. Step 3, reinforcement learning: for a new prompt the policy generates an output, the reward model scores it with reward r_k, and PPO uses the reward to update the policy, in a loop.">
+          <defs>
+            <marker id="w4m-rl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-muted"/></marker>
+            <marker id="w4m-rl2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-acc"/></marker>
+          </defs>
+          <text x="120" y="18" text-anchor="middle" class="b">Step 1 · SFT</text>
+          <text x="120" y="34" text-anchor="middle" class="sm muted">demonstrations → supervised policy</text>
+          <rect x="20" y="48" width="200" height="42" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="120" y="66" text-anchor="middle">A prompt is sampled</text>
+          <text x="120" y="82" text-anchor="middle" class="sm muted">"Explain the moon landing…"</text>
+          <line x1="120" y1="90" x2="120" y2="106" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-rl)"/>
+          <rect x="20" y="108" width="200" height="42" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="120" y="126" text-anchor="middle">A labeler writes</text>
+          <text x="120" y="142" text-anchor="middle" class="sm muted">the desired output</text>
+          <line x1="120" y1="150" x2="120" y2="166" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-rl)"/>
+          <rect x="20" y="168" width="200" height="42" rx="6" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="120" y="186" text-anchor="middle">Supervised fine-tuning</text>
+          <text x="120" y="202" text-anchor="middle" class="sm">of GPT-3 → SFT model</text>
+          <text x="120" y="236" text-anchor="middle" class="sm muted">data: labeler demonstrations</text>
+
+          <text x="360" y="18" text-anchor="middle" class="b">Step 2 · Reward model</text>
+          <text x="360" y="34" text-anchor="middle" class="sm muted">comparisons → reward model (RM)</text>
+          <rect x="260" y="48" width="200" height="42" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="360" y="66" text-anchor="middle">Prompt + several outputs</text>
+          <text x="360" y="82" text-anchor="middle" class="sm muted">sampled: A, B, C, D</text>
+          <line x1="360" y1="90" x2="360" y2="106" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-rl)"/>
+          <rect x="260" y="108" width="200" height="42" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="360" y="126" text-anchor="middle">A labeler ranks them</text>
+          <text x="360" y="142" text-anchor="middle" class="sm mono">D &gt; C &gt; A = B</text>
+          <line x1="360" y1="150" x2="360" y2="166" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-rl)"/>
+          <rect x="260" y="168" width="200" height="42" rx="6" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="360" y="186" text-anchor="middle">Train the reward model</text>
+          <text x="360" y="202" text-anchor="middle" class="sm">on the rankings → RM</text>
+          <text x="360" y="236" text-anchor="middle" class="sm muted">data: human rankings of outputs</text>
+
+          <text x="590" y="18" text-anchor="middle" class="b">Step 3 · RL with PPO</text>
+          <text x="590" y="34" text-anchor="middle" class="sm muted">optimise the policy against the RM</text>
+          <rect x="500" y="46" width="180" height="34" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="590" y="61" text-anchor="middle">New prompt</text>
+          <text x="590" y="75" text-anchor="middle" class="sm muted">"Write a story about frogs"</text>
+          <line x1="590" y1="80" x2="590" y2="94" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-rl)"/>
+          <rect x="500" y="96" width="180" height="34" rx="6" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="590" y="111" text-anchor="middle">Policy generates</text>
+          <text x="590" y="125" text-anchor="middle" class="sm">"Once upon a time…"</text>
+          <line x1="590" y1="130" x2="590" y2="144" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-rl)"/>
+          <rect x="500" y="146" width="180" height="34" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="590" y="161" text-anchor="middle">RM scores the output</text>
+          <text x="590" y="175" text-anchor="middle" class="sm mono">reward rₖ</text>
+          <line x1="590" y1="180" x2="590" y2="194" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-rl)"/>
+          <rect x="500" y="196" width="180" height="34" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="590" y="211" text-anchor="middle">PPO updates the policy</text>
+          <text x="590" y="225" text-anchor="middle" class="sm">using the reward</text>
+          <path d="M680,213 H698 V113 H684" class="st-acc f-none" stroke-width="1.5" marker-end="url(#w4m-rl2)"/>
+          <path d="M460,189 C482,189 480,163 498,163" class="st-muted f-none" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#w4m-rl)"/>
+          <text x="590" y="252" text-anchor="middle" class="sm muted">data: prompts only; the RM gives the reward</text>
+        </svg>
+      </div>
+      <figcaption>RLHF as on slide p20 (from InstructGPT): supervised fine-tuning on demonstrations, then a reward model trained on human rankings, then PPO that improves the policy against that reward model. Humans write answers in step 1 and rank answers in step 2.</figcaption>
+    </figure>
+    <p>Slide p21's "imagined example": asked "Guide me on how to reach Marina Beach from IIT Madras", GPT answers "by train", while InstructGPT gives step-by-step bus directions. Slide p22 lists the preference-tuning family: RLHF, DPO, IPO, KTO. Only RLHF is explained in the course; DPO, IPO and KTO are names only.</p>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Scenario MCQs (2025T3-Q3; T13): "make the chatbot helpful and harmless (and honest)" plus "labelers write ideal responses <em>and rank</em> model outputs" → <strong>RLHF</strong>. Demonstrations alone → supervised / instruction tuning. Know the order: SFT → reward model → PPO.</p></div>
+    <p class="src">lecture-4 p19–22 · notes/figure-pages.md (lecture-4 p20)</p>
+  </section>
+
+  <!-- 4.7 ------------------------------------------------------------------ -->
+  <section class="topic" id="strategy">
+    <h2><span class="num">4.7</span>Choosing a strategy</h2>
+    <p><span class="k">Intuition</span>Pick the cheapest method that matches your data (raw text, labels, rankings) and your hardware (API only, one GPU, a cluster).</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Method</th><th>Data it needs</th><th>Compute</th><th>Gradient-based?</th></tr></thead>
+        <tbody>
+          <tr><td>Zero- / few-shot prompting</td><td>none, or a few examples in the prompt</td><td>inference only (weights)</td><td>No</td></tr>
+          <tr><td>Full fine-tuning</td><td>thousands of labeled examples</td><td>≈16 B/param + activations</td><td>Yes</td></tr>
+          <tr><td>PEFT (LoRA), optionally + quantization</td><td>hundreds or more labels, or raw text</td><td>base weights + tiny adapters</td><td>Yes</td></tr>
+          <tr><td>Continued pre-training</td><td>lots of unlabeled domain or language text</td><td>CLM training; LoRA + 8-bit in the notebook</td><td>Yes</td></tr>
+          <tr><td>Instruction tuning</td><td>instruction → response pairs</td><td>a fine-tuning run (full or LoRA)</td><td>Yes</td></tr>
+          <tr><td>RLHF</td><td>demonstrations + human rankings</td><td>SFT + reward model + PPO</td><td>Yes</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="widget" id="ds-widget">
+      <h3>Strategy helper</h3>
+      <p class="hint">Describe the situation. The helper marks each method as best fit, viable or not a fit, using the course's reasoning and the PYQ keys.</p>
+      <div class="presets" id="ds-presets" role="group" aria-label="Scenario presets">
+        <button type="button" data-cfg="lots,none,t4,1b,domain">Tamil LM (course notebook)</button>
+        <button type="button" data-cfg="lots,hundreds,t4,7b,chat">Domain chatbot: corpus + a few hundred Q&amp;A</button>
+        <button type="button" data-cfg="none,hundreds,t4,175b,task">175B model, ~500 labels, few GPUs</button>
+        <button type="button" data-cfg="none,few,api,175b,task">API access only</button>
+        <button type="button" data-cfg="none,hundreds,cluster,7b,align">Helpful &amp; harmless, with rankings</button>
+        <button type="button" data-cfg="none,thousands,cluster,7b,task">Many labels + a cluster</button>
+      </div>
+      <div class="controls">
+        <label for="ds-unl">Unlabeled domain text<select id="ds-unl">
+          <option value="none">little or none</option><option value="lots" selected>lots (millions of documents)</option></select></label>
+        <label for="ds-lab">Labeled examples / pairs<select id="ds-lab">
+          <option value="none">none</option><option value="few">a handful (≤ 50)</option>
+          <option value="hundreds" selected>hundreds</option><option value="thousands">thousands or more</option></select></label>
+        <label for="ds-gpu">Compute<select id="ds-gpu">
+          <option value="api">API / inference only</option><option value="t4" selected>one 16 GB T4</option>
+          <option value="v100">one 32 GB V100</option><option value="cluster">multi-GPU cluster</option></select></label>
+        <label for="ds-size">Model size<select id="ds-size">
+          <option value="1b">≈1B (Llama-3.2-1B)</option><option value="7b" selected>7B</option><option value="175b">175B (GPT-3 class)</option></select></label>
+        <label for="ds-goal">Goal<select id="ds-goal">
+          <option value="domain">fluency in a new language / domain</option><option value="task">one fixed task (e.g. sentiment)</option>
+          <option value="chat" selected>follow instructions / chat</option><option value="align">helpful, harmless behaviour (have rankings)</option></select></label>
+      </div>
+      <div class="out" aria-live="polite">
+        <p class="ds-plan" id="ds-plan"></p>
+        <p class="small" id="ds-mem"></p>
+        <div class="tbl-wrap">
+          <table class="tbl ds-tbl" id="ds-table">
+            <thead><tr><th>Method</th><th>Verdict</th><th>Why</th><th>Gradients?</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout trap"><span class="title">Disputed keys: zero-shot</span><p>Two keys disagree. <strong>2025T3-Q9</strong> (175B model, about 500 labels, limited GPUs) counts zero-shot, few-shot and LoRA as viable. <strong>2025T2-Q7</strong> (GPT-3-class model, a new summarisation task, little labeled data, limited compute) counts few-shot, LoRA and continued pre-training on a larger unlabeled domain corpus, and leaves zero-shot out, even though the course's own zero-shot example is a summary (p14). The safe pattern: few-shot prompting and PEFT are always viable for little data and little compute; full fine-tuning and pre-training from scratch never are; zero-shot depends on the wording ("viable and computationally efficient" → in; "effective for a new task" → out, since p18 says zero-shot is often poor).</p></div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Template <strong>T13</strong>, now usually a 2-mark MCQ: "a company has X unlabeled documents and Y labeled pairs…".</p>
+      <ul>
+        <li>Lots of domain text + a few hundred Q&amp;A pairs → <strong>continued pre-training, then instruction tuning</strong> (2026T2-Q4).</li>
+        <li>Little labeled data + little compute → <strong>few-shot prompting or PEFT</strong>.</li>
+        <li>Rankings + helpful/harmless → <strong>RLHF</strong>.</li>
+      </ul>
+    </div>
+    <p class="src">lecture-4 p6, p12, p16–23 · contpretrain-peft-quantize.md · notes/pyq/ANALYSIS.md T13 and §5</p>
+  </section>
+
+  <!-- 4.8 ------------------------------------------------------------------ -->
+  <section class="topic" id="lora">
+    <h2><span class="num">4.8</span>PEFT and LoRA</h2>
+    <p><span class="k">Intuition</span>Keep each big weight matrix frozen and learn a small low-rank correction beside it. Only the correction gets gradients and Adam states, so memory drops sharply, and switching tasks means swapping a few megabytes of adapter weights.</p>
+    <p><span class="k">Definition</span>PEFT (parameter-efficient fine-tuning) is a family of methods (p11: additive, adapters, soft prompts, selective, reparametrisation-based). The slides name <strong>LoRA, QLoRA and AdaLoRA</strong> as the most used, optionally combined with quantization. LoRA (low-rank adaptation), as in notebook cell 65:</p>
+    <div class="formula">
+      <span class="eq" data-tex="h = W_0x + \Delta W x = W_0x + \frac{\alpha}{r}\, BAx">h = W₀x + ΔWx = W₀x + (α/r)·B·A·x</span>
+      <span class="eq" data-tex="\begin{aligned} W_0 &amp;\in \mathbb{R}^{d_{\text{out}}\times d_{\text{in}}} &amp;&amp; \text{frozen}\\ A &amp;\in \mathbb{R}^{r\times d_{\text{in}}} &amp;&amp; \text{random init}\\ B &amp;\in \mathbb{R}^{d_{\text{out}}\times r} &amp;&amp; \text{zeros} \Rightarrow BA = 0 \end{aligned}">W₀: d_out × d_in   frozen</span>
+      <span class="eq" data-tex="">A : r × d_in       random init</span>
+      <span class="eq" data-tex="">B : d_out × r      zeros → BA = 0</span>
+      <span class="eq" data-tex="\begin{aligned} \text{trainable} &amp;= r\,d_{\text{in}} + d_{\text{out}}\,r\\ &amp;= r\,(d_{\text{in}} + d_{\text{out}}) \end{aligned}">trainable = r·d_in + d_out·r</span>
+      <span class="eq" data-tex="">          = r·(d_in + d_out)</span>
+      <span class="why">W₀ gets no gradient updates. A is initialised randomly (e.g. Gaussian) and B to zero. Because B starts at zero, the wrapped model gives exactly the base model's outputs before the first update. r is the rank; α (<code>lora_alpha</code>) scales the update by α/r. Worked: q_proj of Llama-3.2-1B is 2048 → 2048. With r = 16, A + B = 16 × (2048 + 2048) = 65,536 weights against 4,194,304 in W₀ (1.56%).</span>
+    </div>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 600 330" role="img" aria-label="LoRA side branch. The input x goes through the frozen matrix W0 of size d_out by d_in, and in parallel through A of size r by d_in, then B of size d_out by r, then a scale of alpha over r equal to 2. The two results are added to give h. For q_proj, W0 has 4,194,304 weights and A plus B have 65,536.">
+          <defs><marker id="w4m-lo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-fg"/></marker></defs>
+          <rect x="170" y="8" width="260" height="30" rx="6" class="f-surf st-fg" stroke-width="1.2"/>
+          <text x="300" y="28" text-anchor="middle" class="mono sm">h = W₀x + (α/r)·B·A·x</text>
+          <line x1="300" y1="59" x2="300" y2="41" class="st-fg f-none" stroke-width="1.5" marker-end="url(#w4m-lo)"/>
+          <path d="M150,104 V72 H284" class="st-fg f-none" stroke-width="1.5" marker-end="url(#w4m-lo)"/>
+          <path d="M450,128 V72 H316" class="st-fg f-none" stroke-width="1.5" marker-end="url(#w4m-lo)"/>
+          <circle cx="300" cy="72" r="13" class="f-surf st-fg" stroke-width="1.5"/>
+          <text x="300" y="77" text-anchor="middle" class="b">+</text>
+          <rect x="345" y="60" width="90" height="24" rx="12" class="f-surf st-acc" stroke-width="1.2"/>
+          <text x="390" y="76" text-anchor="middle" class="mono sm">× α/r = 2</text>
+          <rect x="40" y="104" width="220" height="124" rx="6" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="150" y="134" text-anchor="middle" class="b">W₀ (frozen)</text>
+          <text x="150" y="154" text-anchor="middle" class="mono sm">d_out × d_in</text>
+          <text x="150" y="174" text-anchor="middle" class="sm">q_proj: 2048 × 2048</text>
+          <text x="150" y="192" text-anchor="middle" class="sm">= 4,194,304 weights</text>
+          <text x="150" y="212" text-anchor="middle" class="sm muted">no gradient, no Adam state</text>
+          <rect x="370" y="128" width="160" height="36" rx="6" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="450" y="144" text-anchor="middle">B: d_out × r</text>
+          <text x="450" y="158" text-anchor="middle" class="sm">2048 × 16 · starts at 0</text>
+          <line x1="450" y1="196" x2="450" y2="167" class="st-fg f-none" stroke-width="1.5" marker-end="url(#w4m-lo)"/>
+          <rect x="340" y="196" width="220" height="36" rx="6" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="450" y="212" text-anchor="middle">A: r × d_in = 16 × 2048</text>
+          <text x="450" y="226" text-anchor="middle" class="sm">random init · 32,768 weights</text>
+          <path d="M300,290 V262 H150 V231" class="st-fg f-none" stroke-width="1.5" marker-end="url(#w4m-lo)"/>
+          <path d="M300,262 H450 V235" class="st-fg f-none" stroke-width="1.5" marker-end="url(#w4m-lo)"/>
+          <circle cx="300" cy="262" r="3" class="f-fg"/>
+          <rect x="238" y="290" width="124" height="30" rx="6" class="f-surf st-fg" stroke-width="1.2"/>
+          <text x="300" y="309" text-anchor="middle" class="mono sm">x (d_in = 2048)</text>
+          <text x="40" y="300" class="sm muted">x goes through both paths;</text>
+          <text x="40" y="314" class="sm muted">the outputs are added</text>
+          <text x="368" y="300" class="sm">trainable = r·(d_in + d_out)</text>
+          <text x="368" y="314" class="sm">= 16 × 4096 = 65,536 (1.56%)</text>
+        </svg>
+      </div>
+      <figcaption>LoRA adds a trainable low-rank path B·A next to the frozen W₀. B starts at zero, so training starts from the base model. Only A and B (65,536 weights here) get gradients and Adam states.</figcaption>
+    </figure>
+
+    <p><span class="k">In code</span>The course notebooks use the same config for continued pre-training and for IMDB classification:</p>
+    <pre class="code"><code>from peft import LoraConfig, TaskType, get_peft_model
+lora_config = LoraConfig(
+    r=16,                                  <span class="c"># rank</span>
+    lora_alpha=32,                         <span class="c"># scale α/r = 32/16 = 2</span>
+    target_modules=["q_proj", "v_proj"],   <span class="c"># which nn.Linear layers get adapters</span>
+    lora_dropout=0.05,                     <span class="c"># dropout on the adapter's input</span>
+    task_type=TaskType.CAUSAL_LM,          <span class="c"># picks the PEFT wrapper class</span>
+    inference_mode=False)                  <span class="c"># adapters are trainable</span>
+lora_model = get_peft_model(model, lora_config)   <span class="c"># model first, then the config</span>
+lora_model.print_trainable_parameters()
+<span class="c"># trainable params: 1,703,936 || all params: 1,237,518,336 || trainable%: 0.1377</span></code></pre>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Field / call</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">r</td><td>Rank of A and B. Trainable count grows linearly with r.</td></tr>
+          <tr><td class="mono">lora_alpha</td><td>Scale numerator: the update BA is multiplied by α/r.</td></tr>
+          <tr><td class="mono">target_modules</td><td>Names of the modules that get adapters. Any torch module works, e.g. <code>['q_proj','k_proj','v_proj','o_proj','gate_proj','down_proj','up_proj','lm_head']</code> (cell 67).</td></tr>
+          <tr><td class="mono">lora_dropout</td><td>Dropout applied to x before A (shown as <code>lora_dropout: Dropout(p=0.05)</code>).</td></tr>
+          <tr><td class="mono">bias</td><td><code>'none'</code> by default (the printed config shows <code>bias='none'</code>): biases stay frozen.</td></tr>
+          <tr><td class="mono">task_type</td><td><code>TaskType.CAUSAL_LM</code> → <code>PeftModelForCausalLM</code>; <code>TaskType.SEQ_CLS</code> for classification models.</td></tr>
+          <tr><td class="mono">modules_to_save</td><td>Extra non-LoRA modules to train fully and save with the adapter, e.g. <code>["score"]</code>. <code>None</code> in the notebooks.</td></tr>
+          <tr><td class="mono">get_peft_model(model, cfg)</td><td>Freezes the base, injects <code>lora_A</code> / <code>lora_B</code> into the target layers. It changes <code>model</code> <strong>in place</strong> (cell 85 warning).</td></tr>
+          <tr><td class="mono">save_pretrained / PeftModel.from_pretrained</td><td>Saves only the adapter. Reload with <code>PeftModel.from_pretrained(model, path, is_trainable=True)</code> to keep training (cell 89).</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="widget" id="lora-widget">
+      <h3>LoRA parameter calculator</h3>
+      <p class="hint">Tick the matrices that get adapters and edit their shapes. The default reproduces the notebook's <code>print_trainable_parameters()</code> output (cell 68) exactly. Shapes are from the printed Llama-3.2-1B model.</p>
+      <div class="presets" id="lora-presets" role="group" aria-label="LoRA presets">
+        <button type="button" data-r="16" data-on="q_proj,v_proj">Course notebook: q + v, r = 16</button>
+        <button type="button" data-r="16" data-on="q_proj,k_proj,v_proj,o_proj">All attention projections</button>
+        <button type="button" data-r="16" data-on="q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj">All linear layers</button>
+        <button type="button" data-r="8" data-on="q_proj,v_proj">q + v with r = 8</button>
+      </div>
+      <div class="controls">
+        <label for="lo-r">Rank r<input type="number" id="lo-r" min="1" value="16"></label>
+        <label for="lo-a">lora_alpha<input type="number" id="lo-a" min="0" value="32"></label>
+        <label for="lo-l">Layers<input type="number" id="lo-l" min="1" value="16"></label>
+        <label for="lo-base">Base model parameters<input type="number" id="lo-base" min="0" value="1235814400"></label>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl lora-tbl">
+          <thead><tr><th>Adapt</th><th>Matrix</th><th class="r">d_in</th><th class="r">d_out</th><th class="r">r·(d_in + d_out)</th><th class="r">Full d_in·d_out</th><th></th></tr></thead>
+          <tbody id="lo-rows"></tbody>
+        </table>
+      </div>
+      <div class="btn-row"><button type="button" class="btn" id="lo-add">+ Add a matrix</button></div>
+      <div class="out" aria-live="polite">
+        <div class="big" id="lo-total"></div>
+        <div class="readout" id="lo-print"></div>
+        <p class="small" id="lo-explain"></p>
+      </div>
+    </div>
+
+    <div class="callout note"><span class="title">Why v_proj is 2048 → 512</span><p>The notebook prints <code>k_proj</code> and <code>v_proj</code> as <code>Linear(in_features=2048, out_features=512)</code>. That is 8 key/value heads × head_dim 64, shared by the 32 query heads (grouped-query attention, <span class="beyond">Beyond the course</span>). So v_proj's adapter is 16 × (2048 + 512) = 40,960, not 65,536. Per layer 65,536 + 40,960 = 106,496; × 16 layers = <strong>1,703,936</strong>.</p></div>
+    <div class="callout note"><span class="title">Reading the notebook's numbers</span>
+      <ul>
+        <li><strong>"all params" includes the adapters.</strong> 1,237,518,336 = 1,235,814,400 (base) + 1,703,936. So trainable% = 1,703,936 / 1,237,518,336 = 0.1377%.</li>
+        <li><strong>Cell 73's "original model" count is not the original.</strong> It prints 1,237,518,336 only because <code>get_peft_model</code> had already modified <code>model</code> in place. The true base is 1,235,814,400 (cell 49: 4.9432576 GB ÷ 4 B).</li>
+        <li><strong>Cell 71 writes the shapes transposed.</strong> It gives A ∈ ℝ<sup>2048×16</sup>, B ∈ ℝ<sup>16×2048</sup>, the row-vector convention, while cell 65 uses A ∈ ℝ<sup>r×k</sup>. The count is the same.</li>
+        <li><strong>The scaling is always on.</strong> Cell 65 says ΔW "is scaled by α/r after the first iteration". In fact α/r multiplies BA from the first step; it simply has no effect while B = 0.</li>
+      </ul>
+    </div>
+    <div class="callout trap"><span class="title">Known notebook bug: TaskType for classification</span><p><code>Task-Specific-FineTuning-LoRA</code> wraps an <code>AutoModelForSequenceClassification</code> with <code>TaskType.CAUSAL_LM</code>. Its output shows a <code>PeftModelForCausalLM</code> and trainable params 1,703,936 (all params 1,237,522,432, which includes the 4,096-weight score head). So the new <code>score</code> head stays frozen at its random initialisation and is not saved with the adapter. Fix: <code>task_type=TaskType.SEQ_CLS</code>. PEFT then adds the <code>score</code> head to <code>modules_to_save</code>, so its 2048 × 2 = 4,096 weights are trained and saved; alternatively pass <code>modules_to_save=["score"]</code>. (The SEQ_CLS mechanics are PEFT behaviour, <span class="beyond">Beyond the course</span>.) That notebook also never calls <code>trainer.train()</code> for the LoRA trainer (cell 42): add it.</p></div>
+    <div class="callout trap"><span class="title">Disputed key: empty target_modules (2025T1-Q6)</span><p>The key says "LoRA will not be applied to any layer", the conceptual answer: no targets, no adapters. Real PEFT raises an error (<code>NoMatchingPeftModuleError</code> in recent versions). If it appears again, answer as the key does. Separately, if <code>target_modules</code> is left out, PEFT uses a built-in default for known architectures, such as <code>query</code>/<code>value</code> for BERT and <code>q_proj</code>/<code>v_proj</code> for Llama (<span class="beyond">Beyond the course</span>).</p></div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Template <strong>T12</strong>: "only about 0.1% of parameters were updated" → LoRA freezes the base and trains the low-rank A and B (2026T2-Q3, 2025T3-Q6). Wrap with <code>get_peft_model(base_model, lora_config)</code> (2025T1-Q4); <code>target_modules</code> chooses the layers. The <strong>LoRA parameter count r·(d_in + d_out) × matrices × layers</strong> has never been asked yet (§7) and is a natural 4-mark numeric. Watch for d_in ≠ d_out.</p></div>
+    <p class="src">lecture-4 p11, p23, p25 · contpretrain-peft-quantize.md cells 64–77, 85, 89 · task-specific-finetuning-lora.md cells 37–44 · COURSE_MAP "Known issues"</p>
+  </section>
+
+  <!-- 4.9 ------------------------------------------------------------------ -->
+  <section class="topic" id="quant">
+    <h2><span class="num">4.9</span>Quantization</h2>
+    <p><span class="k">Intuition</span>Store the frozen weights in fewer bits: 8-bit uses 1 byte per weight instead of 4, so the model's footprint drops about 4×.</p>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{weights} &amp;= P \times \text{bytes per weight}\\ \text{int8} &amp;= 1\ \text{B},\qquad \text{int4} = 0.5\ \text{B}\\ 7\text{B model:}\ \text{fp32} &amp;= 28\ \text{GB},\ \ \text{fp16 } 14\ \text{GB},\ \ \text{int8 } 7\ \text{GB},\ \ \text{int4 } 3.5\ \text{GB} \end{aligned}">weights = P × bytes per weight</span>
+      <span class="eq" data-tex="">int8: 1 B     int4: 0.5 B</span>
+      <span class="eq" data-tex="">7B: fp32 28 GB · fp16 14 GB</span>
+      <span class="eq" data-tex="">    int8  7 GB · int4 3.5 GB</span>
+      <span class="why">Real quantized models are slightly larger: some layers stay in higher precision and the quantization scales take a little space. Exam questions ignore this.</span>
+    </div>
+    <p><span class="k">In code</span>The continued pre-training notebook loads Llama-3.2-1B in 8-bit with bitsandbytes (cells 95–97):</p>
+    <pre class="code"><code>from transformers import BitsAndBytesConfig
+quantization_config = BitsAndBytesConfig(load_in_8bit=True)
+model_8bit = AutoModelForCausalLM.from_pretrained(
+    model_id, quantization_config=quantization_config,
+    pad_token_id=tokenizer.eos_token_id, device_map="auto")
+<span class="c"># print(model_8bit): q_proj, k_proj, v_proj, o_proj, gate/up_proj … → Linear8bitLt</span>
+<span class="c">#                    embed_tokens stays a normal Embedding(128256, 2048)</span></code></pre>
+    <p><span class="k">Quantized base + LoRA</span>The quantized base is frozen. LoRA adapters are added on top (cells 99–101), and only <code>lora_A</code> and <code>lora_B</code>, ordinary higher-precision <code>Linear</code> layers, get gradients and Adam states. The notebook reports:</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Llama-3.2-1B, batch size 1</th><th class="r">GPU memory</th><th>Source</th></tr></thead>
+        <tbody>
+          <tr><td>Full fine-tuning, fp32 + Adam</td><td class="r">over 21–22 GB</td><td>cells 53–54, 84</td></tr>
+          <tr><td>LoRA (fp32 base)</td><td class="r">≈ 10 GB</td><td>cell 84</td></tr>
+          <tr><td>LoRA on an 8-bit base</td><td class="r">≈ 6 GB</td><td>cell 104</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>With the savings the notebook trained with batch size 16 on its L4 node (cell 105). The task-specific notebook's header describes the same idea as "8bit (cast to float-16 during training)".</p>
+    <div class="callout note"><span class="title">QLoRA</span><p>The slides name QLoRA (p11, p23) without detail: LoRA adapters trained on a <strong>4-bit</strong> quantized base. A typical 4-bit config is <code>BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16)</code> (<span class="beyond">Beyond the course</span>). On Colab, install <code>bitsandbytes</code> if it is missing; it needs a CUDA GPU (a T4 works).</p></div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Quantized memory has so far been asked only conceptually (§7). Expect "a 13B model in 4-bit needs ? GB" (13 × 0.5 = 6.5). In "what helps with OOM" MSQs, quantization (8/4-bit) is always a correct option (2025T3-Q10, 2026T2-Q11). Quantization alone does not let you train the quantized weights: you pair it with LoRA.</p></div>
+    <p class="src">contpretrain-peft-quantize.md cells 93–105 · task-specific-finetuning.md cell 1 · lecture-4 p11, p23, p25</p>
+  </section>
+
+  <!-- 4.10 ----------------------------------------------------------------- -->
+  <section class="topic" id="oom">
+    <h2><span class="num">4.10</span>Out of memory: what helps, what does not</h2>
+    <p><span class="k">Intuition</span>Training memory = (bytes per parameter × parameters) + activations. Every fix shrinks one of those terms.</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Fix</th><th>What it shrinks</th><th>How</th></tr></thead>
+        <tbody>
+          <tr><td>Mixed precision</td><td>activations, and faster maths</td><td><code>fp16=True</code> on a Colab T4 or a V100 (no bf16 support); <code>bf16=True</code> on L4 / A100 / H100</td></tr>
+          <tr><td>Gradient checkpointing</td><td>activations: keep only some, recompute the rest in the backward pass (slower)</td><td><code>gradient_checkpointing=True</code> (week-7/8 notebooks; mechanics <span class="beyond">Beyond the course</span>)</td></tr>
+          <tr><td>Smaller batch + gradient accumulation</td><td>activations per step, same effective batch</td><td>lower <code>per_device_train_batch_size</code>, raise <code>gradient_accumulation_steps</code></td></tr>
+          <tr><td>Shorter sequences</td><td>activations</td><td>lower <code>max_length</code> (the notebooks use 1024)</td></tr>
+          <tr><td>LoRA / PEFT</td><td>gradients and optimizer states (adapters only)</td><td><code>get_peft_model</code> (4.8)</td></tr>
+          <tr><td>Quantization</td><td>weights (1 or 0.5 B each)</td><td><code>BitsAndBytesConfig</code> (4.9)</td></tr>
+          <tr><td>Plain SGD instead of Adam</td><td>removes Adam's 8 B/param</td><td>counted as helping in the 2025T3-Q10 key</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>Does not help:</strong> a bigger vocabulary (adds V × d embedding and LM-head weights), a higher learning rate, longer sequences, or gradient accumulation when the batch size is already 1, because there is nothing left to split.</p>
+    <div class="formula">
+      <span class="eq" data-tex="\begin{aligned} \text{effective batch} &amp;= \text{per-device batch} \times \text{grad\_accum} \times \#\text{GPUs}\\ \text{steps per epoch} &amp;= \frac{\text{samples}}{\text{effective batch}}\\ \text{tokens per step} &amp;= \text{effective batch} \times \text{seq\_len} \end{aligned}">effective batch</span>
+      <span class="eq" data-tex="">  = per-device batch × grad_accum × #GPUs</span>
+      <span class="eq" data-tex="">steps per epoch = samples ÷ effective batch</span>
+      <span class="eq" data-tex="">tokens per step = effective batch × seq_len</span>
+      <span class="why">Worked: 1,000,000 samples, per-device batch 16, accumulation 4, 1 GPU → 1,000,000 ÷ (16 × 4 × 1) = 15,625 optimizer steps per epoch. Accumulation does not change how many samples an epoch sees; it means fewer, larger updates and costs time (cell 57).</span>
+    </div>
+    <div class="callout trap"><span class="title">Disputed key: 2025T3-Q10</span><p>7B model, fp32 + Adam, one 24 GB GPU, OOM at batch size 1. The key is LoRA, quantization (8/4-bit) and switching to SGD. Strictly, only quantization + LoRA fits: the fp32 weights alone are 28 GB, and SGD still needs 56 GB for weights + gradients. The key reads the question as "anything that cuts memory helps". It excludes a higher learning rate and gradient accumulation (no help at batch size 1).</p></div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>2026T2-Q11: mixed precision, quantization, gradient checkpointing and LoRA help; a bigger vocabulary does not. 2026T2-Q9 and 2026T1-Q12 (<code>TrainingArguments</code>): effective batch = batch × accumulation; the optimizer steps once every <code>gradient_accumulation_steps</code> batches; fp16 lowers memory but does not halve Adam's states (T4, T5, T11).</p></div>
+    <p class="src">pretraining-gpt.md cells 77–82 · contpretrain-peft-quantize.md cells 56–58 · progress/learning-log.md (optimizer steps per epoch) · notes/pyq/ANALYSIS.md T4–T5, §5</p>
+  </section>
+
+  <!-- 4.11 ----------------------------------------------------------------- -->
+  <section class="topic" id="cpt">
+    <h2><span class="num">4.11</span>The continued pre-training notebook, end to end</h2>
+    <p><span class="k">Intuition</span>Llama-3.2-1B writes poor Tamil, so the notebook keeps pre-training it, with the same next-token objective, on Tamil text. LoRA and 8-bit loading make that fit on modest GPUs.</p>
+    <ol>
+      <li><strong>Data</strong>: one shard of AI4Bharat's Sangraha, verified Tamil: <code>load_dataset('ai4bharat/sangraha', data_files=".../verified/tam/data-0.parquet")['train']</code> gives 149,796 documents with columns <code>doc_id, text, type</code> (a 358 MB download).</li>
+      <li><strong>Tokenizer</strong>: <code>meta-llama/Llama-3.2-1B</code> (vocab_size 128,000; the embedding has 128,256 rows including special tokens). It sets <code>model_max_length = 1024</code> and <code>pad_token = eos_token</code>. Fertility check: 47 words → 521 tokens, about 11 tokens per Tamil word, which is high, as is typical for Indic languages.</li>
+      <li><strong>Tokenize</strong>: <code>ds.map(tokenize, batched=True, num_proc=12, remove_columns=['doc_id','text','type'])</code> → <code>input_ids, attention_mask</code>.</li>
+      <li><strong>Pack</strong> (concatenate and chunk) into fixed 1,024-token blocks: 483,683 rows, then <code>train_test_split(test_size=0.001, seed=42)</code> → 483,199 train / 484 test.</li>
+      <li><strong>Collator</strong>: <code>DataCollatorForLanguageModeling(tokenizer, mlm=False)</code> copies <code>input_ids</code> into <code>labels</code> for causal LM; the model shifts them by one.</li>
+      <li><strong>Model</strong>: <code>AutoModelForCausalLM</code>, 1.24 B parameters in fp32 (4.94 GB). The memory estimate of at least 21 GB (4.2) motivates LoRA.</li>
+      <li><strong>LoRA</strong>: r = 16, α = 32, <code>q_proj</code> + <code>v_proj</code>, dropout 0.05 → 1,703,936 trainable (0.1377%).</li>
+      <li><strong>Train</strong>: <code>TrainingArguments(per_device_train_batch_size=2, fp16=True, learning_rate=2e-5, weight_decay=0.01, num_train_epochs=1, eval/logging/save every 100 steps, report_to='none')</code>, then <code>Trainer(model=lora_model, args, train_dataset, eval_dataset, data_collator)</code> and <code>trainer.train()</code>.</li>
+      <li><strong>Result</strong>: about 10 GB at batch size 1. The checkpoint after 92,400 samples (about 94 million tokens, so ≈1,024 tokens per sample) writes fluent Tamil and still completes English prompts sensibly.</li>
+      <li><strong>Quantize</strong>: reload in 8-bit and add the same LoRA config. About 6 GB at batch size 1, and batch size 16 on the L4 node (2 × 24 GB).</li>
+    </ol>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 600 184" role="img" aria-label="Sequence packing. Three tokenized documents of 700, 1,500 and 400 tokens are concatenated into one stream of 2,600 tokens, cut into two blocks of 1,024 tokens, and the last 552 tokens are dropped.">
+          <text x="40" y="16" class="sm muted">1 · tokenized documents (different lengths)</text>
+          <rect x="40" y="24" width="140" height="24" class="f-s1"/>
+          <rect x="190" y="24" width="300" height="24" class="f-s2"/>
+          <rect x="500" y="24" width="80" height="24" class="f-s3"/>
+          <text x="110" y="64" text-anchor="middle" class="sm">doc 1 · 700</text>
+          <text x="340" y="64" text-anchor="middle" class="sm">doc 2 · 1,500</text>
+          <text x="540" y="64" text-anchor="middle" class="sm">doc 3 · 400</text>
+          <text x="40" y="86" class="sm muted">2 · concatenate into one stream of 2,600 tokens</text>
+          <rect x="40" y="94" width="139" height="24" class="f-s1"/>
+          <rect x="180" y="94" width="299" height="24" class="f-s2"/>
+          <rect x="480" y="94" width="80" height="24" class="f-s3"/>
+          <rect x="449.6" y="94" width="110.4" height="24" class="f-surf" opacity="0.72"/>
+          <line x1="244.8" y1="88" x2="244.8" y2="128" class="st-fg f-none" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <line x1="449.6" y1="88" x2="449.6" y2="128" class="st-fg f-none" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <text x="142.4" y="144" text-anchor="middle" class="sm b">block 1 · 1,024</text>
+          <text x="347.2" y="144" text-anchor="middle" class="sm b">block 2 · 1,024</text>
+          <text x="504.8" y="144" text-anchor="middle" class="sm muted">552 dropped</text>
+          <text x="40" y="174" class="sm muted">3 · cut into 1,024-token blocks and drop the tail that cannot fill a block</text>
+        </svg>
+      </div>
+      <figcaption>Packing wastes no compute on padding: every training row is exactly 1,024 real tokens, and a block may span two documents. Only the last partial block of each mapped batch is dropped.</figcaption>
+    </figure>
+    <div class="callout trap"><span class="title">Known bugs and their fixes</span>
+      <ul>
+        <li><strong><code>concatenate_and_chunk</code> is a stub</strong> (cell 26 is just <code>pass</code>). Cell 27 maps it over the <em>raw</em> <code>ds</code>, so the function must tokenize as well. A working version is below.</li>
+        <li><strong><code>get_peft_model( , lora_config)</code></strong> (cell 101) is a syntax error: the model argument is missing. Write <code>get_peft_model(model_8bit, lora_config)</code>. Calling <code>peft.prepare_model_for_kbit_training(model_8bit)</code> first is the usual extra step (<span class="beyond">Beyond the course</span>).</li>
+        <li><strong><code>trainer.train()</code> and <code>wandb.init(...)</code> sit in markdown cells</strong> (cells 81 and 7), so they never run. Make <code>trainer.train()</code> a code cell. <code>report_to='none'</code> is already set, so wandb can be skipped.</li>
+      </ul>
+    </div>
+    <pre class="code"><code>from itertools import chain
+block_size = tokenizer.model_max_length            <span class="c"># 1024, set in cell 13</span>
+
+def concatenate_and_chunk(examples):
+    <span class="c"># cell 27 maps over the raw text, so tokenize here (no truncation)</span>
+    tok = tokenizer(examples["text"])
+    <span class="c"># 1. one long stream per column for this batch of documents</span>
+    concat = {k: list(chain.from_iterable(tok[k])) for k in tok.keys()}
+    <span class="c"># 2. drop the tail that cannot fill a whole block</span>
+    total = (len(concat["input_ids"]) // block_size) * block_size
+    <span class="c"># 3. cut into block_size pieces</span>
+    return {k: [v[i:i + block_size] for i in range(0, total, block_size)]
+            for k, v in concat.items()}</code></pre>
+    <div class="callout note"><span class="title">Running it on Colab</span><p>Llama-3.2 is gated: accept the licence on its Hugging Face page and run <code>notebook_login()</code>. Keep <code>fp16=True</code> (a T4 has no bf16). Colab has 2 CPU cores, so use <code>num_proc=2</code>, and try <code>ds.select(range(20000))</code> first. The notebook was written for transformers 4.45 and peft 0.13; current versions accept the same calls. The notebook did not print the block size; 1,024 matches <code>model_max_length</code> and cell 86 (94M tokens / 92,400 samples ≈ 1,017).</p></div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>Expect "what does this cell do / what is wrong" questions: <code>mlm=False</code> means causal LM; packing avoids padding; <code>pad_token = eos_token</code> because Llama (like GPT-2) has no pad token; LoRA's trainable count; the in-place change by <code>get_peft_model</code>. <code>weight_decay=0.01</code> is the L2-style penalty on weight growth (2026T1-Q8).</p></div>
+    <p class="src">contpretrain-peft-quantize.md cells 10–105 · COURSE_MAP "Known issues in the repo notebooks"</p>
+  </section>
+
+  <!-- 4.12 ----------------------------------------------------------------- -->
+  <section class="topic" id="inpractice">
+    <h2><span class="num">4.12</span>Fine-tuning in practice</h2>
+    <p><span class="k">Intuition</span>The lecture ends by answering its four opening questions and sorting every method into two families: methods that change weights and methods that only change the prompt.</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Question (p10, p22)</th><th>Answer</th></tr></thead>
+        <tbody>
+          <tr><td>Can we fine-tune a 3B model (≈48 GB) on one 32 GB V100?</td><td>Yes, with memory-efficient fine-tuning (PEFT, quantization).</td></tr>
+          <tr><td>What if there are not enough samples for supervised fine-tuning?</td><td>Prompting.</td></tr>
+          <tr><td>Is gradient-based fine-tuning the only approach?</td><td>No. Prompting works during inference.</td></tr>
+          <tr><td>How do we fine-tune for text interactions (a chatbot)?</td><td>Instruction tuning and preference tuning (DPO, RLHF, IPO, …).</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figure class="fig">
+      <div class="svg-wrap">
+        <svg class="scroll" viewBox="0 0 640 286" role="img" aria-label="Taxonomy from slide p23. Fine-tuning splits into supervised fine-tuning, which changes weights (task-specific full fine-tuning, task-agnostic instruction tuning, preference tuning with RLHF, DPO, IPO and KTO, and memory-efficient fine-tuning: PEFT such as LoRA, QLoRA and AdaLoRA, and quantization), and prompt tuning, which changes no weights (zero-shot, few-shot, chain of thought, prompt chaining, meta prompting).">
+          <defs><marker id="w4m-tx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-muted"/></marker></defs>
+          <rect x="250" y="8" width="140" height="30" rx="6" class="f-acc"/>
+          <text x="320" y="28" text-anchor="middle" class="on-acc b">Fine-tuning</text>
+          <path d="M300,38 V54 H175 V69" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-tx)"/>
+          <path d="M340,38 V54 H505 V69" class="st-muted f-none" stroke-width="1.5" marker-end="url(#w4m-tx)"/>
+          <rect x="20" y="72" width="330" height="180" rx="8" class="f-soft st-acc" stroke-width="1.2"/>
+          <text x="35" y="94" class="b">Supervised fine-tuning (SFT)</text>
+          <text x="35" y="110" class="sm muted">weights change: gradient-based</text>
+          <text x="35" y="134" class="sm">• Task-specific full fine-tuning</text>
+          <text x="35" y="154" class="sm">• (Task-agnostic) instruction tuning</text>
+          <text x="35" y="174" class="sm">• Preference tuning: RLHF, DPO, IPO, KTO</text>
+          <text x="35" y="194" class="sm">• Memory-efficient fine-tuning*</text>
+          <text x="55" y="214" class="sm">1. PEFT: LoRA, QLoRA, AdaLoRA</text>
+          <text x="55" y="234" class="sm">2. Quantization</text>
+          <rect x="380" y="72" width="250" height="180" rx="8" class="f-surf2 st-muted" stroke-width="1.2"/>
+          <text x="395" y="94" class="b">Prompt tuning (prompting)</text>
+          <text x="395" y="110" class="sm muted">no weight updates: inference only</text>
+          <text x="395" y="134" class="sm">• Zero-shot</text>
+          <text x="395" y="154" class="sm">• Few-shot (in-context)</text>
+          <text x="395" y="174" class="sm">• Chain of thought</text>
+          <text x="395" y="194" class="sm">• Prompt chaining</text>
+          <text x="395" y="214" class="sm">• Meta prompting</text>
+          <text x="395" y="234" class="sm">• …</text>
+          <text x="20" y="276" class="sm muted">* general techniques to reduce memory, usable with any fine-tuning scheme (p23)</text>
+        </svg>
+      </div>
+      <figcaption>Slide p23's map. Everything on the left updates weights with gradients. Everything on the right only changes the input at inference. PEFT and quantization are memory savers that combine with any left-hand method.</figcaption>
+    </figure>
+    <p><span class="k">The code pipeline</span>(p24–25) Weeks 1–3 used: <code>load_dataset</code> → <code>AutoTokenizer</code> → <code>DataCollatorForLanguageModeling</code> → <code>GPT2Config</code> / <code>GPT2LMHeadModel</code> → <code>TrainingArguments</code> / <code>Trainer</code>. For fine-tuning, initialise from pre-trained weights instead (<code>GPT2ForSequenceClassification.from_pretrained(...)</code>) and add four libraries:</p>
+    <ul>
+      <li><code>peft</code>: LoRA and other adapters;</li>
+      <li><code>trl</code>, with <code>SFTTrainer</code>, listed on the slide "for preference tuning";</li>
+      <li><code>bitsandbytes</code>: quantization;</li>
+      <li>Unsloth: single-GPU training, "2.5× faster".</li>
+    </ul>
+    <div class="callout note"><span class="title">Slide wording</span><p>p25 pairs <code>trl</code>'s <code>SFTTrainer</code> with preference tuning. <code>SFTTrainer</code> itself does supervised (instruction) fine-tuning; <code>trl</code> has separate trainers for preference methods such as DPO (<span class="beyond">Beyond the course</span>).</p></div>
+    <div class="callout exam"><span class="title">Exam angle</span><p>The p23 split is the answer key for "which are gradient-based" (2025T1-Q9) and "which reduce memory" questions. QLoRA and AdaLoRA can appear as options: both are PEFT methods.</p></div>
+    <p class="src">lecture-4 p10, p22–25</p>
+  </section>
+
+  <!-- 4.13 ----------------------------------------------------------------- -->
+  <section class="topic" id="practice">
+    <h2><span class="num">4.13</span>Practice</h2>
+    <p class="small muted">Fresh questions in the Quiz 1 style. Use 1 GB = 10⁹ bytes. MSQs need every correct option and no wrong one.</p>
+    <div class="qset">
+      <p class="qscore"></p>
+
+      <div class="q" id="q-w4-1" data-type="mcq" data-answer="b" data-marks="2">
+        <p class="q-stem">A 2-billion-parameter model is fully fine-tuned with plain SGD (no momentum, so no optimizer state). Weights and gradients are stored in fp32. Ignoring activations, how much GPU memory do the weights and gradients need?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="q-w4-1" value="a"> 8 GB</label>
+          <label><input type="radio" name="q-w4-1" value="b"> 16 GB</label>
+          <label><input type="radio" name="q-w4-1" value="c"> 24 GB</label>
+          <label><input type="radio" name="q-w4-1" value="d"> 32 GB</label>
+        </div>
+        <div class="q-explain" hidden><p>2×10⁹ × (4 B weights + 4 B gradients) = 16×10⁹ B = <strong>16 GB</strong>. 8 GB is weights only; 32 GB would add Adam's 8 B/param, which plain SGD does not keep.</p></div>
+      </div>
+
+      <div class="q" id="q-w4-2" data-type="sa" data-answer="40" data-tol="0.1" data-unit="GB" data-marks="4">
+        <p class="q-stem">A 2.5-billion-parameter model is fine-tuned with AdamW. Parameters, gradients and both Adam moments are stored in fp32 (4 bytes each). Ignoring activations and buffers, how much GPU memory is needed in total? Give GB to one decimal.</p>
+        <div class="q-explain" hidden><p>4 + 4 + 4 + 4 = 16 B per parameter. 2.5×10⁹ × 16 = 40×10⁹ B = <strong>40.0 GB</strong>.</p></div>
+      </div>
+
+      <div class="q" id="q-w4-3" data-type="sa" data-answer="6.8" data-tol="0.05" data-unit="GB" data-marks="3">
+        <p class="q-stem">A model with 850 million trainable parameters is trained with Adam, which keeps two fp32 values (first and second moment) per parameter. How much memory do the optimizer states alone take, in GB?</p>
+        <div class="q-explain" hidden><p>2 states × 4 B = 8 B per parameter. 850×10⁶ × 8 = 6.8×10⁹ B = <strong>6.8 GB</strong>. Weights and gradients are not asked for.</p></div>
+      </div>
+
+      <div class="q" id="q-w4-4" data-type="sa" data-answer="6.5" data-tol="0.05" data-unit="GB" data-marks="3">
+        <p class="q-stem">A 13-billion-parameter model is loaded with 4-bit quantization for inference. Ignoring activations, quantization constants and any layers kept in higher precision, how many GB do its weights occupy?</p>
+        <div class="q-explain" hidden><p>4 bits = 0.5 B per parameter. 13×10⁹ × 0.5 = <strong>6.5 GB</strong> (vs 13 GB in 8-bit, 26 GB in fp16, 52 GB in fp32).</p></div>
+      </div>
+
+      <div class="q" id="q-w4-5" data-type="mcq" data-answer="b" data-marks="2">
+        <p class="q-stem">An agri-tech startup wants a Kannada assistant that answers farmers' questions. It has about 3 million unlabeled Kannada agriculture articles, about 250 expert-written question–answer pairs and one 24 GB GPU. Its 1B-parameter base model writes Kannada poorly. Which plan best follows the course?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="q-w4-5" value="a"> Train a new Kannada tokenizer and change nothing else.</label>
+          <label><input type="radio" name="q-w4-5" value="b"> Continue pre-training on the articles (LoRA adapters on an 8-bit base), then instruction-tune on the question–answer pairs.</label>
+          <label><input type="radio" name="q-w4-5" value="c"> Zero-shot prompting in Kannada with a longer context window.</label>
+          <label><input type="radio" name="q-w4-5" value="d"> Full fine-tuning on the 250 question–answer pairs only.</label>
+        </div>
+        <div class="q-explain" hidden><p>Lots of unlabeled domain or language text → <strong>continued pre-training</strong>, exactly what the Tamil notebook does with LoRA + 8-bit. A few hundred Q&amp;A pairs → <strong>instruction tuning</strong> for the answering behaviour (template T13, as in 2026T2-Q4). (a) A new tokenizer alone teaches the model nothing, and its ids no longer match the pre-trained embeddings. (c) Zero-shot is weak, and more so in a language the model handles poorly. (d) 250 examples are far too few to fix the language, and full fp32 Adam training of about 1.24B parameters needs about 20 GB before activations.</p></div>
+      </div>
+
+      <div class="q" id="q-w4-6" data-type="mcq" data-answer="b" data-marks="2">
+        <p class="q-stem">Which order matches RLHF as shown in lecture 4?</p>
+        <div class="q-opts">
+          <label><input type="radio" name="q-w4-6" value="a"> Train a reward model on human rankings → fine-tune on demonstrations → optimise with PPO</label>
+          <label><input type="radio" name="q-w4-6" value="b"> Supervised fine-tuning on labeler demonstrations → train a reward model on human rankings of sampled outputs → optimise the policy against the reward model with PPO</label>
+          <label><input type="radio" name="q-w4-6" value="c"> PPO on raw web text → supervised fine-tuning → train a reward model</label>
+          <label><input type="radio" name="q-w4-6" value="d"> Supervised fine-tuning on the rankings → PPO on the demonstrations → train a reward model last</label>
+        </div>
+        <div class="q-explain" hidden><p>Slide p20: step 1 SFT on demonstrations, step 2 a reward model from comparison (ranking) data, step 3 PPO using the reward model's score r<sub>k</sub>. The reward model must exist before PPO can use it.</p></div>
+      </div>
+
+      <div class="q" id="q-w4-7" data-type="msq" data-answer="a,b,d" data-marks="3">
+        <p class="q-stem">A decoder-only model is fine-tuned on thousands of examples from many different tasks, each written as "Instruction: … Input: … Response: …" text. Compared with training <code>AutoModelForSequenceClassification</code> with a new linear head, which statements are true?</p>
+        <div class="q-opts">
+          <label><input type="checkbox" value="a"> The loss is still next-token prediction (causal-LM cross-entropy) over the vocabulary.</label>
+          <label><input type="checkbox" value="b"> The model can produce answers that are not in any fixed label set.</label>
+          <label><input type="checkbox" value="c"> A randomly initialised head W<sub>y</sub> must be added for every task.</label>
+          <label><input type="checkbox" value="d"> It tends to improve zero-shot performance on task types not seen in training.</label>
+          <label><input type="checkbox" value="e"> It is not gradient-based, because the instructions are only text in the input.</label>
+        </div>
+        <div class="q-explain" hidden><p>Instruction tuning (p18) keeps the LM head and the next-token loss, so outputs are open-ended text (a, b), and training on many instruction-formatted tasks is how FLAN improved zero-shot performance on unseen task types (d). No per-task head is needed (c is false), and it updates weights with gradients (e is false; prompting is the method without gradients).</p></div>
+      </div>
+
+      <div class="q" id="q-w4-8" data-type="msq" data-answer="a,b,c" data-marks="3">
+        <p class="q-stem">Fine-tuning a 3B model on a 16 GB Colab T4 fails with CUDA out-of-memory at <code>per_device_train_batch_size=8</code> and sequence length 1024. Which changes reduce peak GPU memory?</p>
+        <div class="q-opts">
+          <label><input type="checkbox" value="a"> Turn on gradient checkpointing.</label>
+          <label><input type="checkbox" value="b"> Use <code>per_device_train_batch_size=2</code> with <code>gradient_accumulation_steps=4</code>.</label>
+          <label><input type="checkbox" value="c"> Train LoRA adapters on a base model loaded in 8-bit.</label>
+          <label><input type="checkbox" value="d"> Raise the sequence length to 2048 so that fewer steps are needed.</label>
+          <label><input type="checkbox" value="e"> Add 20,000 new tokens to the vocabulary.</label>
+        </div>
+        <div class="q-explain" hidden><p>(a) stores fewer activations. (b) keeps the effective batch at 2 × 4 = 8 but holds activations for only 2 samples at a time. (c) shrinks the weights to about 3 GB and leaves gradients and Adam states only for the adapters. (d) doubles the activation memory per sample. (e) adds 20,000 × d weights to the embedding (and LM head).</p></div>
+      </div>
+
+      <div class="q" id="q-w4-9" data-type="sa" data-answer="638976" data-tol="0" data-marks="4">
+        <p class="q-stem">A decoder model has 24 layers and d_model = 1024. Its query projection is 1024 → 1024 and, because of grouped-query attention, its key and value projections are 1024 → 256. LoRA with r = 8 is applied to <code>q_proj</code> and <code>v_proj</code> in every layer. How many trainable LoRA parameters are added? Give the exact integer.</p>
+        <div class="q-explain" hidden><p>Per matrix r·(d_in + d_out): q_proj 8 × (1024 + 1024) = 16,384; v_proj 8 × (1024 + 256) = 10,240. Per layer 26,624; × 24 layers = <strong>638,976</strong>. Using 1024 → 1024 for v_proj too would give the wrong 786,432.</p></div>
+      </div>
+
+      <div class="q" id="q-w4-10" data-type="msq" data-answer="a,b,c" data-marks="3">
+        <p class="q-stem">Consider this code. Which statements are true?</p>
+        <pre class="code"><code>lora_config = LoraConfig(r=16, lora_alpha=32,
+                         target_modules=["q_proj", "v_proj"],
+                         lora_dropout=0.05, task_type=TaskType.CAUSAL_LM)
+lora_model = get_peft_model(model, lora_config)</code></pre>
+        <div class="q-opts">
+          <label><input type="checkbox" value="a"> The low-rank update BA is multiplied by lora_alpha / r = 2.</label>
+          <label><input type="checkbox" value="b"> <code>k_proj</code> and <code>o_proj</code> get no adapters, and all of the original weights stay frozen.</label>
+          <label><input type="checkbox" value="c"> Because B starts at zero, the wrapped model gives the base model's outputs before the first update.</label>
+          <label><input type="checkbox" value="d"> If <code>model</code> were an <code>AutoModelForSequenceClassification</code>, this config would also train its new <code>score</code> head.</label>
+          <label><input type="checkbox" value="e"> <code>get_peft_model(lora_config)</code>, without the model, would work too, because PEFT finds the model automatically.</label>
+        </div>
+        <div class="q-explain" hidden><p>(a) α/r = 32/16 = 2. (b) Only the listed target modules get adapters, and <code>get_peft_model</code> freezes the base. (c) B = 0 makes BA = 0 at the start. (d) is the course notebook's known bug: with <code>CAUSAL_LM</code> the score head stays frozen; use <code>TaskType.SEQ_CLS</code> or <code>modules_to_save=["score"]</code>. (e) The model is the first, required argument.</p></div>
+      </div>
+    </div>
+    <p class="src">Questions written for this guide on templates T4, T12 and T13 (notes/pyq/ANALYSIS.md); every numeric answer checked by computation</p>
+  </section>
+</main>
+<script src="guide.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var G = window.G;
+  var fmt = G.fmt;
+  function int(n) { return Math.round(n).toLocaleString("en-US"); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  /* ================= models (exposed as window.W4 for testing) ================= */
+  var BYTES = { fp32: 4, fp16: 2, bf16: 2, int8: 1, int4: 0.5 };
+
+  /* memory({ params, precision: "fp32"|"fp16"|"bf16"|"int8"|"int4", mode: "inference"|"sgd"|"adam",
+               parts: { weights, gradients, optimizer } })  →  GB (1 GB = 1e9 B) per part + total.
+     Gradients use the weight precision; Adam keeps two fp32 states (8 B/param). Quantized (int8/int4)
+     weights are not trained directly, so they get no gradients or optimizer states. Activations excluded. */
+  function memory(cfg) {
+    cfg = cfg || {};
+    var P = Number(cfg.params) || 0;
+    var prec = BYTES[cfg.precision] !== undefined ? cfg.precision : "fp32";
+    var mode = (cfg.mode === "inference" || cfg.mode === "sgd") ? cfg.mode : "adam";
+    var quant = prec === "int8" || prec === "int4";
+    var parts = cfg.parts || {};
+    var b = BYTES[prec];
+    var bw = parts.weights === false ? 0 : b;
+    var bg = (mode !== "inference" && !quant && parts.gradients !== false) ? b : 0;
+    var bo = (mode === "adam" && !quant && parts.optimizer !== false) ? 8 : 0;
+    return {
+      weights: P * bw / 1e9, gradients: P * bg / 1e9, optimizer: P * bo / 1e9,
+      total: P * (bw + bg + bo) / 1e9, bytesPerParam: bw + bg + bo
+    };
+  }
+
+  /* lora({ r, alpha, layers, base, matrices: [{ d_in, d_out }] })  →  trainable = r·Σ(d_in + d_out)·layers;
+     all = base + trainable and percent = 100·trainable/all, as PEFT's print_trainable_parameters() reports. */
+  function lora(cfg) {
+    cfg = cfg || {};
+    var r = Number(cfg.r) || 0, L = Number(cfg.layers) || 0, base = Number(cfg.base) || 0;
+    var perLayer = 0;
+    (cfg.matrices || []).forEach(function (m) { perLayer += r * ((Number(m.d_in) || 0) + (Number(m.d_out) || 0)); });
+    var trainable = perLayer * L, all = base + trainable;
+    return {
+      perLayer: perLayer, trainable: trainable, all: all,
+      percent: all > 0 ? 100 * trainable / all : 0,
+      scale: r > 0 && cfg.alpha !== undefined ? Number(cfg.alpha) / r : null
+    };
+  }
+  window.W4 = { memory: memory, lora: lora };
+
+  /* ================= GPU-memory calculator ================= */
+  var M = { p: $("mem-p"), unit: $("mem-unit"), prec: $("mem-prec"), mode: $("mem-mode"), gpu: $("mem-gpu"),
+            w: $("mem-w"), g: $("mem-g"), o: $("mem-o") };
+  var GPU_NAME = { "16": "a T4 (16 GB)", "24": "an L4 (24 GB)", "32": "a V100 (32 GB)", "80": "an A100 (80 GB)" };
+  var avail = { g: true, o: true };
+
+  function memAvail() {
+    var quant = M.prec.value === "int8" || M.prec.value === "int4";
+    var ag = M.mode.value !== "inference" && !quant;
+    var ao = M.mode.value === "adam" && !quant;
+    if (ag && !avail.g) M.g.checked = true;
+    if (ao && !avail.o) M.o.checked = true;
+    if (!ag) M.g.checked = false;
+    if (!ao) M.o.checked = false;
+    M.g.disabled = !ag; M.o.disabled = !ao;
+    avail.g = ag; avail.o = ao;
+  }
+
+  function memRender() {
+    memAvail();
+    var P = (Number(M.p.value) || 0) * Number(M.unit.value);
+    var prec = M.prec.value, mode = M.mode.value;
+    var quant = prec === "int8" || prec === "int4";
+    var cfg = { params: P, precision: prec, mode: mode,
+                parts: { weights: M.w.checked, gradients: M.g.checked, optimizer: M.o.checked } };
+    var m = memory(cfg);
+    var gpu = Number(M.gpu.value);
+    var b = BYTES[prec];
+
+    $("mem-total").textContent = fmt(m.total, 2) + " GB";
+
+    var terms = [];
+    if (M.w.checked) terms.push(b + " weights");
+    if (M.g.checked && !M.g.disabled) terms.push(b + " gradients");
+    if (M.o.checked && !M.o.disabled) terms.push("8 Adam m+v");
+    var pt = G.human(P, 4);
+    $("mem-formula").innerHTML = terms.length
+      ? esc(pt) + " params × (" + terms.join(" + ") + ") B = " + esc(pt) + " × " + fmt(m.bytesPerParam, 2) + " B = <strong>" + fmt(m.total, 2) + " GB</strong>"
+      : "Nothing selected: tick at least one part.";
+
+    /* stacked bar */
+    /* draw at the container's real pixel width so labels keep their 11px size on phones */
+    var W = Math.max(260, Math.min(900, Math.round($("mem-bar").clientWidth) || 600)), Y = 30, H = 30;
+    var scale = Math.max(m.total, gpu) * (gpu ? 1.12 : 1) || 1;
+    var segs = [["Weights", m.weights, "f-s1"], ["Gradients", m.gradients, "f-s2"], ["Optimizer", m.optimizer, "f-s3"]]
+      .filter(function (s) { return s[1] > 0; });
+    var label = "Stacked bar: " + segs.map(function (s) { return s[0] + " " + fmt(s[1], 2) + " GB"; }).join(", ") +
+      ", total " + fmt(m.total, 2) + " GB" + (gpu ? ", against " + GPU_NAME[String(gpu)] : "");
+    var s = '<svg viewBox="0 0 ' + W + ' 86" role="img" aria-label="' + esc(label) + '">';
+    if (gpu) {
+      var gx = gpu / scale * W;
+      s += '<rect x="0.5" y="' + (Y - 5) + '" width="' + (gx - 0.5).toFixed(1) + '" height="' + (H + 10) + '" rx="5" class="f-none st-muted" stroke-width="1.2" stroke-dasharray="5 4"/>';
+      var anchor = gx > W - 130 ? "end" : "start";
+      s += '<text x="' + (anchor === "end" ? gx : gx + 4).toFixed(1) + '" y="14" text-anchor="' + anchor + '" class="sm muted">' +
+        esc(GPU_NAME[String(gpu)]) + ' capacity</text>';
+      s += '<line x1="' + gx.toFixed(1) + '" y1="18" x2="' + gx.toFixed(1) + '" y2="' + (Y - 5) + '" class="st-muted f-none" stroke-width="1.2"/>';
+    }
+    var x = 0;
+    segs.forEach(function (sg, i) {
+      var w = sg[1] / scale * W;
+      var dw = i < segs.length - 1 ? Math.max(w - 2, 0.6) : Math.max(w, 0.6);
+      s += '<rect x="' + x.toFixed(1) + '" y="' + Y + '" width="' + dw.toFixed(1) + '" height="' + H + '" class="' + sg[2] + '"><title>' +
+        sg[0] + ": " + fmt(sg[1], 2) + " GB</title></rect>";
+      if (w >= 100) s += '<text x="' + (x + 2).toFixed(1) + '" y="' + (Y + H + 17) + '" class="sm">' + sg[0] + " " + fmt(sg[1], 2) + " GB</text>";
+      x += w;
+    });
+    if (!segs.length) s += '<text x="0" y="' + (Y + 20) + '" class="sm muted">no parts selected</text>';
+    s += "</svg>";
+    $("mem-bar").innerHTML = s;
+
+    /* value table (also the legend) */
+    function status(on, disabled, why) { return disabled ? '<span class="muted">' + why + "</span>" : (on ? "included" : '<span class="muted">excluded</span>'); }
+    var gWhy = mode === "inference" ? "not stored in inference" : "frozen quantized weights";
+    var oWhy = mode === "inference" ? "not stored in inference" : (mode === "sgd" ? "plain SGD keeps none" : "frozen quantized weights");
+    var rows = [
+      ["s1", "Weights", M.w.checked ? b : 0, m.weights, status(M.w.checked, false, "")],
+      ["s2", "Gradients", M.g.checked ? b : 0, m.gradients, status(M.g.checked, M.g.disabled, gWhy)],
+      ["s3", "Optimizer states (Adam m + v)", M.o.checked ? 8 : 0, m.optimizer, status(M.o.checked, M.o.disabled, oWhy)]
+    ];
+    var html = rows.map(function (r) {
+      return "<tr><td><span class='swatch " + r[0] + "'></span>" + r[1] + "</td><td class='r'>" + fmt(r[2], 2) + "</td><td class='r'>" +
+        fmt(r[3], 2) + "</td><td>" + r[4] + "</td></tr>";
+    }).join("");
+    html += "<tr><td><strong>Total</strong></td><td class='r'><strong>" + fmt(m.bytesPerParam, 2) + "</strong></td><td class='r'><strong>" +
+      fmt(m.total, 2) + "</strong></td><td></td></tr>";
+    $("mem-table").querySelector("tbody").innerHTML = html;
+
+    var notes = [];
+    if (gpu) {
+      notes.push(m.total <= gpu
+        ? "Fits in " + GPU_NAME[String(gpu)] + " before activations; real training also needs activation memory and roughly 1–4 GB of CUDA overhead."
+        : "Does not fit in " + GPU_NAME[String(gpu)] + ": " + fmt(m.total - gpu, 2) + " GB over, even before activations.");
+    }
+    if (quant && mode !== "inference") notes.push("int8/int4 weights are not trained directly: the quantized base stays frozen and only LoRA adapters get gradients and Adam states (4.9), so only the weights are counted.");
+    if ((prec === "fp16" || prec === "bf16") && mode === "adam") notes.push("Adam's m and v stay fp32 (8 B/param) even with 16-bit weights.");
+    notes.push("Activations are not included: they grow with batch size × sequence length.");
+    $("mem-note").textContent = notes.join(" ");
+  }
+
+  function memPreset(btn) {
+    M.p.value = btn.getAttribute("data-p");
+    M.unit.value = btn.getAttribute("data-u");
+    M.prec.value = btn.getAttribute("data-prec");
+    M.mode.value = btn.getAttribute("data-mode");
+    M.gpu.value = btn.getAttribute("data-gpu");
+    memAvail();
+    var parts = btn.getAttribute("data-parts");
+    M.w.checked = parts.indexOf("w") >= 0;
+    if (!M.g.disabled) M.g.checked = parts.indexOf("g") >= 0;
+    if (!M.o.disabled) M.o.checked = parts.indexOf("o") >= 0;
+    memRender();
+  }
+  $("mem-presets").addEventListener("click", function (e) {
+    var btn = e.target.closest("button");
+    if (btn) memPreset(btn);
+  });
+  ["p", "unit", "prec", "mode", "gpu", "w", "g", "o"].forEach(function (k) {
+    M[k].addEventListener("input", memRender);
+    M[k].addEventListener("change", memRender);
+  });
+  memPreset($("mem-presets").querySelectorAll("button")[3]);
+  var memW = $("mem-bar").clientWidth, memT = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(memT);
+    memT = setTimeout(function () { if ($("mem-bar").clientWidth !== memW) { memW = $("mem-bar").clientWidth; memRender(); } }, 120);
+  });
+
+  /* ================= LoRA calculator ================= */
+  var LORA_DEFAULT = [
+    ["q_proj", 2048, 2048], ["k_proj", 2048, 512], ["v_proj", 2048, 512], ["o_proj", 2048, 2048],
+    ["gate_proj", 2048, 8192], ["up_proj", 2048, 8192], ["down_proj", 8192, 2048]
+  ];
+  var loRows = [];
+
+  function loSetRows(onNames) {
+    loRows = LORA_DEFAULT.map(function (d) {
+      return { name: d[0], din: d[1], dout: d[2], on: onNames.indexOf(d[0]) >= 0, custom: false };
+    });
+    loBuild();
+  }
+  function loBuild() {
+    $("lo-rows").innerHTML = loRows.map(function (row, i) {
+      var n = esc(row.name);
+      return "<tr data-i='" + i + "'>" +
+        "<td><input type='checkbox' data-f='on' aria-label='Adapt " + n + "'" + (row.on ? " checked" : "") + "></td>" +
+        "<td class='mono'>" + (row.custom ? "<input type='text' data-f='name' value='" + n + "' aria-label='Matrix name'>" : n) + "</td>" +
+        "<td class='r'><input type='number' min='1' data-f='din' value='" + row.din + "' aria-label='d_in of " + n + "'></td>" +
+        "<td class='r'><input type='number' min='1' data-f='dout' value='" + row.dout + "' aria-label='d_out of " + n + "'></td>" +
+        "<td class='r mono' data-o='lora'></td><td class='r mono' data-o='full'></td>" +
+        "<td>" + (row.custom ? "<button type='button' class='btn' data-f='del' aria-label='Remove " + n + "'>×</button>" : "") + "</td></tr>";
+    }).join("");
+    loRender();
+  }
+  function loRender() {
+    var r = Number($("lo-r").value) || 0, a = Number($("lo-a").value) || 0;
+    var L = Number($("lo-l").value) || 0, base = Number($("lo-base").value) || 0;
+    var on = loRows.filter(function (row) { return row.on; });
+    var res = lora({ r: r, alpha: a, layers: L, base: base,
+                     matrices: on.map(function (row) { return { d_in: row.din, d_out: row.dout }; }) });
+    Array.prototype.forEach.call($("lo-rows").rows, function (tr) {
+      var row = loRows[Number(tr.getAttribute("data-i"))];
+      tr.querySelector("[data-o=lora]").textContent = int(r * (row.din + row.dout));
+      tr.querySelector("[data-o=full]").textContent = int(row.din * row.dout);
+      tr.classList.toggle("off", !row.on);
+    });
+    $("lo-total").textContent = int(res.trainable) + " trainable";
+    $("lo-print").textContent = "trainable params: " + int(res.trainable) + " || all params: " + int(res.all) +
+      " || trainable%: " + res.percent.toFixed(4);
+    var parts = on.map(function (row) { return r + "·(" + row.din + " + " + row.dout + ")"; });
+    var txt = on.length
+      ? "Per layer: " + parts.join(" + ") + " = " + int(res.perLayer) + ". × " + L + " layers = " + int(res.trainable) + " trainable. " +
+        "All params = base " + int(base) + " + adapters, so trainable% = " + res.percent.toFixed(4) + "%. "
+      : "No matrix ticked: no adapters, so nothing is trainable. ";
+    if (res.scale !== null) txt += "Scale α/r = " + a + "/" + r + " = " + fmt(res.scale, 3) + ". ";
+    if (on.length) txt += "Adam states for the adapters: " + int(res.trainable) + " × 8 B = " + fmt(res.trainable * 8 / 1e6, 1) +
+      " MB, against " + fmt(base * 8 / 1e9, 2) + " GB for full fine-tuning (base × 8 B).";
+    $("lo-explain").textContent = txt;
+  }
+  $("lo-rows").addEventListener("input", function (e) {
+    var t = e.target, tr = t.closest("tr");
+    if (!tr || !t.getAttribute("data-f")) return;
+    var row = loRows[Number(tr.getAttribute("data-i"))], f = t.getAttribute("data-f");
+    if (f === "on") row.on = t.checked;
+    else if (f === "din") row.din = Math.max(0, Number(t.value) || 0);
+    else if (f === "dout") row.dout = Math.max(0, Number(t.value) || 0);
+    else if (f === "name") row.name = t.value;
+    loRender();
+  });
+  $("lo-rows").addEventListener("change", function (e) {
+    var t = e.target, tr = t.closest("tr");
+    if (t.getAttribute("data-f") === "on" && tr) { loRows[Number(tr.getAttribute("data-i"))].on = t.checked; loRender(); }
+  });
+  $("lo-rows").addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-f=del]");
+    if (!btn) return;
+    loRows.splice(Number(btn.closest("tr").getAttribute("data-i")), 1);
+    loBuild();
+  });
+  $("lo-add").addEventListener("click", function () {
+    loRows.push({ name: "custom_" + (loRows.length + 1), din: 2048, dout: 2048, on: true, custom: true });
+    loBuild();
+  });
+  ["lo-r", "lo-a", "lo-l", "lo-base"].forEach(function (id) { $(id).addEventListener("input", loRender); });
+  $("lora-presets").addEventListener("click", function (e) {
+    var btn = e.target.closest("button");
+    if (!btn) return;
+    $("lo-r").value = btn.getAttribute("data-r");
+    $("lo-a").value = 32;
+    $("lo-l").value = 16;
+    $("lo-base").value = 1235814400;
+    loSetRows(btn.getAttribute("data-on").split(","));
+  });
+  loSetRows(["q_proj", "v_proj"]);
+
+  /* ================= strategy helper ================= */
+  var SIZE = { "1b": { P: 1.24e9, name: "≈1.24B" }, "7b": { P: 7e9, name: "7B" }, "175b": { P: 175e9, name: "175B" } };
+  var GPU = { api: 0, t4: 16, v100: 32, cluster: Infinity };
+  var GPU_TXT = { api: "API access only", t4: "one 16 GB T4", v100: "one 32 GB V100", cluster: "a multi-GPU cluster" };
+  var STRATS = [
+    { k: "cpt", name: "Continued pre-training", grad: true },
+    { k: "it", name: "Instruction tuning", grad: true },
+    { k: "full", name: "Full fine-tuning", grad: true },
+    { k: "peft", name: "PEFT / LoRA", grad: true },
+    { k: "prompt", name: "Zero- / few-shot prompting", grad: false },
+    { k: "rlhf", name: "RLHF (preference tuning)", grad: true }
+  ];
+  function ok(why) { return { v: "ok", why: why }; }
+  function no(why) { return { v: "no", why: why }; }
+
+  function peftHow(s) {
+    var P = SIZE[s.size].P, cap = GPU[s.gpu];
+    if (cap === Infinity || cap === 0) return "";
+    if (P * 4 / 1e9 <= cap / 2) return " The fp32 base (" + fmt(P * 4 / 1e9, 1) + " GB) fits; the notebook's LoRA run on Llama-3.2-1B used about 10 GB at batch size 1.";
+    if (P / 1e9 <= cap * 0.6) return " Load the base in 8-bit (" + fmt(P / 1e9, 1) + " GB) or 4-bit (" + fmt(P * 0.5 / 1e9, 1) + " GB) and train adapters on top.";
+    if (P * 0.5 / 1e9 <= cap * 0.8) return " Only a 4-bit base fits (" + fmt(P * 0.5 / 1e9, 1) + " GB).";
+    return " Caveat: even a 4-bit base needs " + fmt(P * 0.5 / 1e9, 1) + " GB, more than this GPU, so in practice you need several GPUs. Exam keys still count LoRA as the low-compute option (2025T3-Q9).";
+  }
+
+  function decide(s) {
+    var canTrain = s.gpu !== "api";
+    var P = SIZE[s.size].P;
+    var fullGB = P * 16 / 1e9;
+    var fullFits = s.gpu === "cluster" || (canTrain && fullGB < GPU[s.gpu]);
+    var hasLab = s.lab !== "none";
+    var c = {};
+
+    if (!canTrain) c.cpt = no("Gradient-based training on raw text: needs the weights and GPUs.");
+    else if (s.unl !== "lots") c.cpt = no("Needs a large unlabeled corpus from the new domain or language.");
+    else c.cpt = ok("Same next-token objective on raw domain text, so the model learns the domain or language first (the Tamil Sangraha notebook)." +
+      (fullFits ? "" : " On this hardware, train LoRA adapters, with an 8-bit base if needed, as the notebook does."));
+
+    if (!canTrain) c.it = no("Gradient-based: needs the weights.");
+    else if (s.goal === "align") c.it = ok("Step 1 of RLHF is exactly this: supervised fine-tuning on labeler-written demonstrations" + (hasLab ? "." : " (collect some first)."));
+    else if (!hasLab) c.it = no("Needs instruction → response pairs.");
+    else if (s.goal === "chat") c.it = ok("Fine-tune on instruction → response text (still next-token prediction). Improves zero-shot instruction following (p18).");
+    else if (s.goal === "domain") c.it = ok("Optional after continued pre-training, if the model should also follow instructions.");
+    else c.it = ok("Possible: write each label as instruction → answer text. Still next-token prediction, with an open-ended output.");
+
+    if (!canTrain) c.full = no("Needs the weights and GPUs.");
+    else if (!fullFits) c.full = no("Needs about 16 B/param: " + fmt(fullGB, fullGB < 100 ? 1 : 0) + " GB for a " + SIZE[s.size].name + " model (fp32 + Adam), more than " + GPU_TXT[s.gpu] + ".");
+    else if (s.goal === "domain" && s.unl === "lots") c.full = ok("Full continued pre-training of every weight is possible on this hardware (about " + fmt(fullGB, 0) + " GB before activations).");
+    else if (!hasLab) c.full = no("No labeled data to fine-tune on.");
+    else if (s.lab === "few") c.full = no("A handful of examples is far too few: fine-tuning still needs thousands of samples (p12) and would overfit.");
+    else if (s.goal === "chat" || s.goal === "align") c.full = ok("The instruction-tuning (SFT) step may update every weight, since the memory is there (about " + fmt(fullGB, 0) + " GB before activations); LoRA is the cheaper alternative.");
+    else c.full = ok("Usually the best accuracy for one task (p6), and the memory is there (about " + fmt(fullGB, 0) + " GB before activations).");
+
+    if (!canTrain) c.peft = no("Needs the weights and a GPU to compute gradients.");
+    else if (s.goal === "domain" && s.unl !== "lots") c.peft = no("Nothing to train on yet: collect domain text first.");
+    else if ((s.goal === "task" || s.goal === "chat") && !hasLab && s.unl !== "lots") c.peft = no("No labeled pairs to train the adapters on.");
+    else c.peft = ok("Trains about 0.1% of the parameters (frozen base + small A, B), so gradients and Adam states are tiny. Works inside any fine-tuning scheme (p23)." + peftHow(s));
+
+    if (s.goal === "align") c.prompt = no("A prompt cannot learn from human rankings; aligning behaviour needs preference tuning (p19–22).");
+    else if (s.goal === "domain") c.prompt = no("A few in-context examples cannot teach a new language or domain; that needs training on lots of text.");
+    else if (!hasLab) c.prompt = ok("Zero-shot only (an instruction, no examples). Often weak at following the user's intent (p17–18).");
+    else if (s.lab === "few") c.prompt = ok("Put the examples in the prompt (in-context learning): no gradient updates, inference memory only. " +
+      (s.size === "1b" ? "But in-context learning is weak in small models (p16)." : "It gets stronger with model size (p16)."));
+    else c.prompt = ok("Works with no training, but only a few examples fit in the context window; with this many labels fine-tuning usually wins (p6, p12).");
+
+    if (s.goal !== "align") c.rlhf = no("Only needed for human-preferred behaviour; it needs demonstrations and human rankings.");
+    else if (!canTrain) c.rlhf = no("Gradient-based (SFT, reward model, PPO): needs the weights.");
+    else c.rlhf = ok("SFT on demonstrations → reward model from human rankings → PPO against the reward model (p20).");
+
+    var plan = [], note = "";
+    if (!canTrain) {
+      if (s.goal === "align" || s.goal === "domain") note = "With API access only you cannot change the weights, and this goal needs training. Get weight access or GPUs.";
+      else plan = ["prompt"];
+    } else if (s.goal === "align") {
+      plan = ["it", "rlhf"];
+    } else if (s.goal === "domain") {
+      if (s.unl === "lots") plan = ["cpt"];
+      else note = "Collect a large unlabeled corpus first: continued pre-training needs it.";
+    } else if (s.goal === "chat") {
+      if (s.unl === "lots") plan.push("cpt");
+      if (hasLab) plan.push("it");
+      if (!plan.length) note = "Collect instruction → response pairs first. Until then, zero-shot prompting is the only option.";
+    } else {
+      if (s.lab === "none") plan = ["prompt"];
+      else if (s.lab === "few") plan = ["prompt", "peft"];
+      else if (s.lab === "hundreds") plan = ["peft"];
+      else plan = fullFits ? ["full"] : ["peft"];
+    }
+    plan.forEach(function (k) { if (c[k].v === "ok") c[k].v = "best"; });
+    plan = plan.filter(function (k) { return c[k].v === "best"; });
+    return { plan: plan, cards: c, note: note, fullGB: fullGB, fullFits: fullFits, canTrain: canTrain };
+  }
+
+  var D = { unl: $("ds-unl"), lab: $("ds-lab"), gpu: $("ds-gpu"), size: $("ds-size"), goal: $("ds-goal") };
+  function dsRender() {
+    var s = { unl: D.unl.value, lab: D.lab.value, gpu: D.gpu.value, size: D.size.value, goal: D.goal.value };
+    var res = decide(s);
+    var names = {};
+    STRATS.forEach(function (st) { names[st.k] = st.name; });
+    var planTxt = res.plan.length
+      ? "<strong>Plan:</strong> " + res.plan.map(function (k, i) { return (res.plan.length > 1 && s.goal !== "task" ? (i + 1) + ". " : "") + names[k]; })
+          .join(s.goal === "task" ? " or " : " → ")
+      : "<strong>Plan:</strong> none of these yet.";
+    if (res.note) planTxt += " " + esc(res.note);
+    $("ds-plan").innerHTML = planTxt;
+    var memTxt = "";
+    if (res.canTrain) {
+      memTxt = "Full fp32 Adam training of a " + SIZE[s.size].name + " model needs about " + fmt(res.fullGB, res.fullGB < 100 ? 1 : 0) +
+        " GB before activations: " + (res.fullFits ? "that fits " + GPU_TXT[s.gpu] + "." : "more than " + GPU_TXT[s.gpu] + ", so use LoRA and, if the weights alone do not fit, quantization.");
+    } else {
+      memTxt = "Inference only: memory is just the weights, held by the API provider.";
+    }
+    $("ds-mem").textContent = memTxt;
+    $("ds-table").querySelector("tbody").innerHTML = STRATS.map(function (st) {
+      var cd = res.cards[st.k];
+      var v = cd.v === "best" ? "<span class='chip acc'>Best fit</span>" : cd.v === "ok" ? "<span class='chip'>Viable</span>" : "<span class='ds-no'>Not a fit</span>";
+      return "<tr><td>" + st.name + "</td><td>" + v + "</td><td>" + esc(cd.why) + "</td><td>" + (st.grad ? "Yes" : "No (inference)") + "</td></tr>";
+    }).join("");
+  }
+  Object.keys(D).forEach(function (k) { D[k].addEventListener("change", dsRender); });
+  $("ds-presets").addEventListener("click", function (e) {
+    var btn = e.target.closest("button");
+    if (!btn) return;
+    var v = btn.getAttribute("data-cfg").split(",");
+    D.unl.value = v[0]; D.lab.value = v[1]; D.gpu.value = v[2]; D.size.value = v[3]; D.goal.value = v[4];
+    dsRender();
+  });
+  dsRender();
+})();
+</script>
+</body>
+</html>
