@@ -228,7 +228,7 @@ get_dataset_split_names("wmt/wmt14", "hi-en")           <span class="c"># ['trai
           <tr><td class="mono">map(fn, batched=True)</td><td>can change, if fn returns lists of a new length</td><td>as returned</td><td>chunking tokens into blocks (weeks 3–4)</td></tr>
           <tr><td class="mono">select(indices)</td><td>len(indices)</td><td>same</td><td><code>select(range(0,100,2))</code> → 50</td></tr>
           <tr><td class="mono">train_test_split(test_size=0.2)</td><td>split into a new DatasetDict (shuffled)</td><td>same</td><td>25,000 → train 20,000 / test 5,000</td></tr>
-          <tr><td class="mono">remove_columns / rename_column</td><td>same</td><td>one fewer / renamed</td><td>tidy-up before training <span class="beyond">Beyond the course</span></td></tr>
+          <tr><td class="mono">remove_columns / rename_column</td><td>same</td><td>one fewer / renamed</td><td>tidy-up before training. <code>remove_columns</code> <span class="inscope">Notebook</span> is passed to <code>map</code> in the week-4 and week-8 notebooks; <code>rename_column</code> <span class="beyond">Beyond the course</span></td></tr>
         </tbody>
       </table>
     </div>

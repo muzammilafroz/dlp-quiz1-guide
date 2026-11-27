@@ -218,7 +218,7 @@
       </table>
     </div>
     <p>The product 0.4 × 0.5 × 0.6 × 0.9 = 0.108, and the log-likelihood is the sum of the logs, ln 0.108 = −2.226. Training pushes this sum up across the whole corpus. Compare the naive model with a uniform 1/4 per word: it gives 0.25⁴ = 0.0039 to "I ate an apple" <em>and</em> to "An apple ate I", because it ignores word order entirely.</p>
-    <p class="small muted"><span class="beyond">Beyond the course</span> Libraries minimise the negative of this sum, the cross-entropy loss (−log-likelihood, averaged over positions). That is the <code>loss</code> the Trainer prints. See <a href="foundations.html#softmax">Foundations → softmax</a>.</p>
+    <p class="small muted"><span class="inscope">Notebook</span> Libraries minimise the negative of this sum, the cross-entropy loss (−log-likelihood, averaged over positions). That is the <code>loss</code> the Trainer prints, and <code>eval_mmlu_cli.py</code> calls <code>CrossEntropyLoss</code> on the shifted logits itself. See <a href="foundations.html#softmax">Foundations → softmax</a>.</p>
     <div class="callout exam"><span class="title">Exam angle</span><p>2025T3-Q8 and 2026T1-Q15 (T10): CLM is autoregressive next-token prediction, needs a causal mask, maximises the joint probability factorised by the chain rule, and the prediction at position t uses only tokens before t. "Future tokens contribute gradients to earlier positions" and "predicting randomly masked tokens" are the false options.</p></div>
     <p class="src">lecture-3 p22–28, p31, p33</p>
   </section>
@@ -292,7 +292,7 @@
       </table>
     </div>
     <p>For CLM the outputs at the T positions are exactly the T factors of the chain rule: position 1 gives p(x₁), position 4 gives p(x₄ | x₃, x₂, x₁), all computed in one forward pass (p31).</p>
-    <p><span class="k">MLM labels</span> <span class="beyond">Beyond the course</span> The slides show only "&lt;mask&gt; → P(&lt;mask&gt;)". The details below come from BERT and Hugging Face's collator, and §7 of the PYQ analysis lists them as a likely new question.</p>
+    <p><span class="k">MLM labels</span> <span class="inscope">Assignment</span> The slides show only "&lt;mask&gt; → P(&lt;mask&gt;)". The details below come from BERT and Hugging Face's collator. The week-3 graded assignment (BERT masked-language modelling) uses that collator, and §7 of the PYQ analysis lists these details as a likely new question.</p>
     <ul>
       <li><strong>15%</strong> of the tokens are chosen for prediction (<code>mlm_probability=0.15</code>). Special tokens such as [CLS], [SEP] and [PAD] are never chosen.</li>
       <li>Of the chosen tokens, <strong>80%</strong> become [MASK], <strong>10%</strong> become a random token and <strong>10%</strong> stay unchanged. The model can't simply learn "predict only where I see [MASK]".</li>
@@ -505,7 +505,7 @@ weights = torch.softmax(scores.masked_fill(future, float('-inf')), dim=-1)</code
       <figcaption>Autoregressive generation with the course's sample text. The picked token (yellow) is appended to the input (teal) for the next step; the model never sees a token before it has generated it.</figcaption>
     </figure>
     <div class="callout note"><span class="title">Course slip</span><p>Slide p39 labels the FFN hidden layer "l = 3042". It is 3072 (768 × 4), as p35 and the parameter count on p42 use.</p></div>
-    <p class="small muted"><span class="beyond">Beyond the course</span> GPT-2 (the model in the notebook) moves each LayerNorm to the <em>start</em> of its sub-layer and adds one final LayerNorm (<code>ln_f</code>) after the last block; that final LayerNorm is why GPT-2's count has "2 per block + 1". It has no &lt;go&gt; token: <code>&lt;|endoftext|&gt;</code> plays the start/end role.</p>
+    <p class="small muted"><span class="inscope">Notebook cell 57</span> GPT-2 (the model the notebook prints) moves each LayerNorm to the <em>start</em> of its sub-layer and adds one final LayerNorm (<code>ln_f</code>) after the last block; that final LayerNorm is why GPT-2's count has "2 per block + 1". It has no &lt;go&gt; token: <code>&lt;|endoftext|&gt;</code> plays the start/end role.</p>
     <div class="callout exam"><span class="title">Exam angle</span><p>T10: a decoder-only model needs the masked multi-head attention but <strong>no cross-attention</strong> (p30). GPT-1's numbers (12 blocks, 12 heads, d = 768, FFN 3072, context 512, vocab 40,478, GELU, BookCorpus) are the inputs to the parameter questions; 2025T2-Q11 asked for GPT-1's FFN block directly.</p></div>
     <p class="src">lecture-3 p32–39</p>
   </section>
@@ -611,7 +611,7 @@ trained = GPT2LMHeadModel.from_pretrained('gpt2')            <span class="c"># d
         </tbody>
       </table>
     </div>
-    <p class="small muted"><span class="beyond">Beyond the course</span> <code>model.num_parameters()</code> gives the same 124,439,808 in one call. In the printed model, <code>attn.c_attn</code> is one fused 768 → 2304 layer holding Q, K and V together, and <code>c_proj</code> is W_O, so the count is still 4d² + 4d. The LM head is <code>Linear(768, 50257, bias=False)</code> sharing <code>wte</code>'s weights, which is why it adds nothing.</p>
+    <p class="small muted"><span class="inscope">Notebook cells 57, 60</span> <code>model.num_parameters()</code> gives the same 124,439,808 in one call. In the printed model, <code>attn.c_attn</code> is one fused 768 → 2304 layer holding Q, K and V together, and <code>c_proj</code> is W_O, so the count is still 4d² + 4d. The LM head is <code>Linear(768, 50257, bias=False)</code> sharing <code>wte</code>'s weights, which is why it adds nothing.</p>
     <div class="callout exam"><span class="title">Exam angle</span><p>2025T2-Q12: for a causal LM with given sizes, the right config line is <code>GPT2Config(vocab_size=32000, n_embd=1024, n_layer=24, n_head=16)</code>, not <code>BertConfig</code> or <code>T5Config</code>. 2025T1-Q16: <code>n_ctx</code> is the maximum input length in tokens. 2024T3-Q12: read the context length from <code>max_position_embeddings</code>.</p></div>
     <p class="src">lecture-3 p44–51; pretraining-gpt.md cells 52–60, 87–88</p>
   </section>
@@ -666,11 +666,11 @@ results = trainer.train()        <span class="c"># sits in a MARKDOWN cell in th
           <tr><td><code>per_device_train_batch_size</code></td><td>Sequences per GPU per forward/backward pass (8 needed about 27 GB on their GPU)</td><td>8</td></tr>
           <tr><td><code>gradient_accumulation_steps</code></td><td>Add up gradients over k batches, then make one optimizer step: effective batch × k at the same memory</td><td>1</td></tr>
           <tr><td><code>learning_rate</code></td><td>Step size (the peak value if a schedule is used)</td><td>2e-5</td></tr>
-          <tr><td><code>lr_scheduler_type</code> <span class="beyond">Beyond the course</span></td><td>How the learning rate changes during training; the default "linear" decays it to 0</td><td>default</td></tr>
-          <tr><td><code>warmup_steps</code> <span class="beyond">Beyond the course</span></td><td>Raise the learning rate linearly from 0 over the first steps; stabilises early training when the weights are still far from good</td><td>not set</td></tr>
+          <tr><td><code>lr_scheduler_type</code> <span class="inscope">Past paper 2026T1-Q16</span></td><td>How the learning rate changes during training; the default "linear" decays it to 0</td><td>default</td></tr>
+          <tr><td><code>warmup_steps</code> <span class="inscope">Past paper 2026T1-Q16</span></td><td>Raise the learning rate linearly from 0 over the first steps; stabilises early training when the weights are still far from good. The week-7 and week-8 notebooks set it (1,000 and 200)</td><td>not set</td></tr>
           <tr><td><code>weight_decay</code></td><td>Penalises large weights (L2-style regularisation; AdamW applies it directly to the weights)</td><td>0.01</td></tr>
           <tr><td><code>adam_beta1</code>, <code>adam_beta2</code></td><td>Adam's moving-average factors (<a href="foundations.html#adam">Foundations → Adam</a>)</td><td>0.9, 0.999</td></tr>
-          <tr><td><code>max_grad_norm</code> <span class="beyond">Beyond the course</span></td><td>Gradient clipping: if the gradient's overall norm exceeds this value it is scaled down, so no single update is drastic (default 1.0)</td><td>default</td></tr>
+          <tr><td><code>max_grad_norm</code> <span class="inscope">Past paper 2025T3-Q4</span></td><td>Gradient clipping: if the gradient's overall norm exceeds this value it is scaled down, so no single update is drastic (default 1.0)</td><td>default</td></tr>
           <tr><td><code>num_train_epochs</code> / <code>max_steps</code></td><td>Passes over the data; <code>max_steps</code>, when set, overrides epochs</td><td>1 epoch</td></tr>
           <tr><td><code>logging_strategy</code>, <code>logging_steps</code></td><td>How often the training loss is logged</td><td>'steps', 500</td></tr>
           <tr><td><code>eval_strategy</code>, <code>eval_steps</code></td><td>When the validation loss is computed (older name: <code>evaluation_strategy</code>)</td><td>'steps', 500</td></tr>
@@ -689,7 +689,7 @@ results = trainer.train()        <span class="c"># sits in a MARKDOWN cell in th
         <li>Newer <code>transformers</code> renamed <code>Trainer(tokenizer=...)</code> to <code>processing_class=...</code> (this notebook passes neither) and <code>evaluation_strategy</code> to <code>eval_strategy</code>.</li>
       </ul>
     </div>
-    <p class="small muted"><span class="beyond">Beyond the course</span> With <code>mlm=False</code> the collator sets labels to −100 wherever the token equals the pad id. Since GPT-2's pad token is <code>&lt;|endoftext|&gt;</code>, genuine end-of-text tokens are also dropped from the loss. With packed 1,024-token chunks no padding is added anyway.</p>
+    <p class="small muted"><span class="inscope">Notebook cell 44</span> With <code>mlm=False</code> the collator sets labels to −100 wherever the token equals the pad id. Since GPT-2's pad token is <code>&lt;|endoftext|&gt;</code>, genuine end-of-text tokens are also dropped from the loss. With packed 1,024-token chunks no padding is added anyway.</p>
     <div class="callout exam"><span class="title">Exam angle</span><p>T11: training starts with <code>trainer.train()</code> (2025T1-Q5); <code>max_grad_norm</code> prevents drastic updates (2025T3-Q4); <code>weight_decay</code> is the penalty on large weights (2026T1-Q8); warmup ramps the learning rate up linearly and stabilises early training, and doesn't save memory (2026T1-Q16); <code>save_strategy</code> controls how often checkpoints are saved (2025T2-Q8); fp16 + gradient accumulation (2026T2-Q9, 2026T1-Q12). T10: forgetting <code>pad_token = eos_token</code> makes the collator fail when it pads, and <code>pad_token_id = 0</code> would pad with the real token "!" (2026T2-Q10).</p></div>
     <p class="src">pretraining-gpt.md cells 4–83; COURSE_MAP.md known issues</p>
   </section>
@@ -750,7 +750,7 @@ tokenizer.batch_decode(outputs, skip_special_tokens=True)       <span class="c">
       <table class="tbl">
         <thead><tr><th>Strategy</th><th>Candidates (renormalised)</th></tr></thead>
         <tbody>
-          <tr><td>Greedy, <code>do_sample=False</code> <span class="beyond">Beyond the course</span></td><td>always "book"</td></tr>
+          <tr><td>Greedy, <code>do_sample=False</code> <span class="inscope">Notebook cell 93</span> (the cell sets <code>do_sample=True</code>; this is what happens without it)</td><td>always "book"</td></tr>
           <tr><td><code>do_sample=True, top_k=2</code></td><td>book 0.714, novel 0.286</td></tr>
           <tr><td><code>do_sample=True, top_p=0.8</code></td><td>0.50 + 0.20 + 0.15 = 0.85 ≥ 0.8 → book 0.588, novel 0.235, letter 0.176</td></tr>
           <tr><td><code>temperature=0.5</code> <span class="beyond">Beyond the course</span></td><td>divide logits by 0.5 (square the probabilities, renormalise): book 0.769, novel 0.123, letter 0.069, map 0.031, thermometer 0.008. A temperature below 1 sharpens, above 1 flattens.</td></tr>
